@@ -269,11 +269,11 @@
         toast(network ? `「${name}」已发送 ${sheets} 页，请在打印机上确认出纸。` : `「${name}」已打印 ${sheets} 页`, 'ok');
       }
       else if (outcome === 'canceled') toast('打印已取消；已出纸的页面不会撤回。');
-      else toast('已发送作业，未确认是否完成。请查看「最近的打印作业」，不要重复提交。');
+      else toast('已发送作业，未确认是否完成。请查看「打印列表」，不要重复提交。');
       if (!closed) onclose();
     } catch (e) {
       if ((e as Error).name === 'AbortError') {
-        toast(phase === 'render' ? '已取消，未提交打印作业。' : cupsSending ? '已停止等待，请先确认是否出纸，避免重复打印。' : '已停止发送，请在「最近的打印作业」确认设备端结果。');
+        toast(phase === 'render' ? '已取消，未提交打印作业。' : cupsSending ? '已停止等待，请先确认是否出纸，避免重复打印。' : '已停止发送，请在「打印列表」确认设备端结果。');
       } else {
         toast(`打印失败：${displayError(e, '请检查打印机')}`, 'error', [], 9000);
       }

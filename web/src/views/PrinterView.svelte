@@ -43,6 +43,8 @@
   const p = $derived(device.printer);
   const t = $derived(device.target);
   const active = $derived(p?.jobs.find((j) => j.id === p.active && (j.state === 'processing' || j.state === 'pending')));
+  let cancelingId = $state<number | null>(null);
+  const isCancelable = (j: Job) => j.state === 'processing' || j.state === 'pending' || j.state === 'held';
   let input: HTMLInputElement;
 
   let drivers = $state<TargetDriver[]>(DEFAULT_TARGET_DRIVERS);
@@ -207,12 +209,16 @@
   }
 
   async function cancel(id: number, queue = 0) {
+    if (cancelingId === id) return;
+    cancelingId = id;
     try {
       const r = await cancelJob(id, queue);
       if (!statusOk(r.status)) throw new Error(statusText(r));
       toast('正在取消：当前纸张将完成打印并退出');
     } catch (e) {
       toast(`取消失败：${displayError(e, '请重试')}`, 'error');
+    } finally {
+      cancelingId = null;
     }
   }
 
@@ -484,24 +490,65 @@
   </section>
 
   <section class="card card-pad">
-    <h2>最近的打印作业</h2>
+    <div class="row wrap jobs-head">
+      <h2 class="grow">打印列表</h2>
+      {#if active}
+        <button
+          type="button"
+          class="btn danger btn-sm"
+          disabled={cancelingId === active.id}
+          onclick={() => cancel(active.id, active.queue ?? 0)}
+        >
+          <CircleStop size={14} /> {cancelingId === active.id ? '取消中…' : '取消当前打印'}
+        </button>
+      {/if}
+    </div>
     {#if p?.jobs.length}
       <ul class="jobs">
         {#each p.jobs as j (j.id)}
           {@const [label, tone] = STATE[j.state] || ['未知状态', '']}
-          <li class="row">
-            <div class="grow">
-              <div class="ellipsis">{jobName(j.name)}</div>
-              <div class="muted small">
-                {[`${j.pages} 页`, ago(j.time), jobUser(j.user)].filter(Boolean).join(' · ')}
+          <li class="job-item">
+            <div class="row wrap">
+              <div class="grow">
+                <div class="ellipsis">{jobName(j.name)}</div>
+                <div class="muted small">
+                  {#if isCancelable(j)}
+                    {[
+                      j.state === 'processing'
+                        ? `第 ${j.pages + 1} 页`
+                        : j.reason === 'resources-are-not-ready'
+                          ? '排队中'
+                          : '等待接收文档',
+                      formatSize(j.bytes),
+                      jobUser(j.user),
+                    ].filter(Boolean).join(' · ')}
+                  {:else}
+                    {[`${j.pages} 页`, ago(j.time), jobUser(j.user)].filter(Boolean).join(' · ')}
+                  {/if}
+                </div>
+              </div>
+              <div class="row job-actions">
+                <span class="pill {tone}">{label}</span>
+                {#if isCancelable(j)}
+                  <button
+                    type="button"
+                    class="btn danger btn-sm"
+                    disabled={cancelingId === j.id}
+                    onclick={() => cancel(j.id, j.queue ?? 0)}
+                  >
+                    <CircleStop size={14} /> {cancelingId === j.id ? '取消中…' : '取消打印'}
+                  </button>
+                {/if}
               </div>
             </div>
-            <span class="pill {tone}">{label}</span>
+            {#if j.state === 'processing' || j.state === 'pending'}
+              <div class="bar indeterminate job-bar"><div></div></div>
+            {/if}
           </li>
         {/each}
       </ul>
     {:else}
-      <p class="muted">打印桥本次启动后暂无打印作业。</p>
+      <p class="muted">打印桥本次启动后暂无打印任务。</p>
     {/if}
   </section>
 
@@ -814,19 +861,40 @@
   .ink .bar > div {
     border-radius: 5px;
   }
+  .jobs-head {
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+  .jobs-head h2 {
+    margin: 0;
+  }
   .jobs {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
   }
-  .jobs li {
+  .job-item {
     padding: 9px 0;
     border-top: 1px solid var(--border);
+    display: grid;
+    gap: 8px;
   }
-  .jobs li:first-child {
+  .job-item:first-child {
     border-top: 0;
     padding-top: 0;
+  }
+  .job-actions {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .btn-sm {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
+  .job-bar {
+    height: 6px;
   }
   @media (max-width: 900px) {
     .hero {
