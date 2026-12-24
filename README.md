@@ -1,291 +1,266 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="OnePrint · ESP32-S3 局域网打印与扫描桥" width="100%" />
+<img src="docs/banner.svg" alt="OnePrint · ESP32-S3 无线打印服务器（Brother HL-2260D 定制版）" width="100%" />
 
-# OnePrint
+# OnePrint（Brother HL-2260D 定制版）
 
-**让受支持的 USB 打印机接入 Wi-Fi：用一块 ESP32-S3 实现 AirPrint、RAW 9100 和网页扫描。**
+**基于 ESP32-S3-N16R8 的低功耗局域网无线打印服务器：面向 Brother HL-2260D 及兼容 USB 打印机，提供 AirPrint / Mopria、RAW 9100、网页端到端自动双面打印与专属 P-256 签名无线 OTA。**
 
 [![目标硬件](https://img.shields.io/badge/Target-ESP32--S3--N16R8-E7352C?style=for-the-badge&logo=espressif&logoColor=white)](sdkconfig.defaults)
-[![开发状态](https://img.shields.io/badge/Status-Development%20candidate-F59E0B?style=for-the-badge)](#当前状态与已知问题)
+[![固件版本](https://img.shields.io/badge/Firmware-v0.4.57-0EA5E9?style=for-the-badge)](CMakeLists.txt)
 [![CI 状态](https://img.shields.io/github/actions/workflow/status/labre3113/ESP32-S3-PrintServer/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/labre3113/ESP32-S3-PrintServer/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge)](LICENSE)
 
-**简体中文** · [English](README.en.md) · [上游项目](https://github.com/OnelongX/ESP32-S3-PrintServer) · [官网](https://oneprint.cloud/)
+**简体中文** · [English](README.en.md) · [上游项目 OnelongX/ESP32-S3-PrintServer](https://github.com/OnelongX/ESP32-S3-PrintServer)
 
-[本分支定制亮点](#本分支定制亮点-brother-hl-2260d) · [快速开始](#快速开始) · [兼容范围](#打印机兼容范围) · [硬件与按键](#硬件与按键) · [故障排查](#故障排查) · [OTA 升级](#网页固件更新ota) · [开发与测试](#开发与测试)
+[定制亮点](#本分支定制亮点) · [系统拓扑与端口](#系统拓扑与端口) · [快速开始](#快速开始) · [自动双面打印](#端到端自动双面打印) · [专属 OTA 与刷机](#专属签名-ota-与刷机) · [硬件与按键](#硬件接线与按键) · [故障排查](#故障排查) · [开发与测试](#开发与测试)
 
 </div>
 
-> [!WARNING]
-> **当前是开发候选，不是已完成客户验收的发布版。** 源码版本以 [CMakeLists.txt](CMakeLists.txt) 为准，不代表已有同版本正式发布包，也不代表板子已升级。完整 native/QEMU 集成仍有[已知失败](#当前状态与已知问题)；目录匹配、单元测试和仿真不能代替实机出纸验收。仅限可信局域网使用。
+> [!NOTE]
+> 本仓库基于 [OnelongX/ESP32-S3-PrintServer](https://github.com/OnelongX/ESP32-S3-PrintServer) 与 [ngxson/esp32-usb-to-airprint](https://github.com/ngxson/esp32-usb-to-airprint)（上游基线见 [UPSTREAM_REVISION](UPSTREAM_REVISION)）深度定制，面向 **YD-ESP32-23 (`ESP32-S3-N16R8`) + Brother HL-2260D (`04f9:006d`, `brother-brlaser`)** 的日常纯打印场景。所有协议与管理页面均为明文 HTTP / IPP / RAW，**仅限可信局域网内使用**，切勿映射至公网。
 
-OnePrint 优先由 **ESP32-S3 在本地转换**打印协议；匹配内置驱动时不依赖电脑、NAS、CUPS 或互联网。网页上传的文档由当前浏览器渲染。除 USB 打印机外，也可转发到匹配的局域网 TCP 9100 打印机；扫描仅限已实现的扫描后端。
+## 本分支定制亮点
 
-项目基于 [ngxson/esp32-usb-to-airprint](https://github.com/ngxson/esp32-usb-to-airprint) 与 [OnelongX/ESP32-S3-PrintServer](https://github.com/OnelongX/ESP32-S3-PrintServer)，上游基准见 [UPSTREAM_REVISION](UPSTREAM_REVISION)。
+相对上游 OnePrint，当前 **`0.4.57`** 定制分支主要完成以下改造：
 
-## 本分支定制亮点（Brother HL-2260D）
+- **端到端自动双面打印（`brother-brlaser` / HL-2260D）**：打通底层光栅驱动、IPP/mDNS 协议广播与浏览器端渲染，支持手机 AirPrint / Mopria 与网页端的长边/短边自动双面打印，单页文档自动回落单面避免空翻双面器。
+- **「打印列表」核心视图重构**：原「最近的打印作业」升级为全宽 **打印列表**，支持行内 **取消打印**、动态进度条、**清空记录**（持久化于浏览器 `localStorage`，设备重启后自动归零）、简化 `已发送` 状态文案，以及 **`双面(长边)` / `双面(短边)`** 状态标识。
+- **纯打印界面去噪精简**：移除网页扫描菜单、路由、耗材卡片与大块低频信息卡片；桌面端（`>= 761px`）自动隐藏与左侧边栏重复的入口；重做工作台「快速打印」对称双卡片（上传并打印 / 打印列表与管理）；低频设置项收拢为底部 2×2 紧凑网格。
+- **专属 P-256 无线 OTA 签名链路**：[src/ota_public_key.inc](src/ota_public_key.inc) 已替换为独立 P-256 公钥锚点（私钥仅离线保管于仓库外）；独立 `/update` 页面隐藏 `oneprint.cloud` 官方检查卡片，保留本地 `.espota` 手动上传，免拔线无线升级。
+- **CI 自动构建实机固件**：[.github/workflows/ci.yml](.github/workflows/ci.yml) 支持 `workflow_dispatch` 手动触发并直接产出 `firmware-esp32s3-n16r8` 实机固件产物（含 `usb_host_probe.bin`、`ota_data_initial.bin` 等），同时将上游过期 `capt-evidence.json` 哈希校验调整为非阻断告警。
 
-本仓库为基于上游 OnePrint（当前源码版本 **`0.4.57`**，见 [CMakeLists.txt](CMakeLists.txt)）的个人定制版，面向 **YD-ESP32-23 (`ESP32-S3-N16R8`) + Brother HL-2260D (`04f9:006d`, `brother-brlaser`)** 日常无线打印场景：
+## 核心能力
 
-- **端到端自动双面打印**：打通 `printer_driver` / `raster`（URF `DM3`、PWG `rotated`）/ `airprint`（`sides-supported`、两步式 `Send-Document` 兜底与 `sides` 状态回显）/ mDNS `Duplex=T` / 网页端（`PrintDialog` 长边/短边切换、背面 180° 预旋转、多份奇数页自动补空白背面、单页自动回落单面）。
-- **「打印列表」核心视图重构**：原「最近的打印作业」升级为全宽 **打印列表**，支持行内 **取消打印**、动态进度条、**清空记录**（本地持久化，重启自动归零）以及 **`双面(长边)` / `双面(短边)`** 状态标识；简化 `已发送` 状态文字。
-- **界面精简去噪**：移除网页扫描页面、耗材卡片及冗余「扫描」文案；桌面端工作台自动隐藏侧边栏已常驻的重复入口；将「默认打印机 / USB 自动识别 / 工作台打印机 / 虚拟 USB」收拢为底部 2×2 紧凑区；重做工作台「快速打印」双卡片。
-- **专属无线 OTA 签名**：`src/ota_public_key.inc` 已替换为独立 P-256 信任锚点（私钥仅保存在本地仓库外），独立 `/update` 页面隐藏官方 `oneprint.cloud` 检查入口，支持后续直接网页上传 `.espota` 签名包无线升级。
-- **CI 自动构建**：`.github/workflows/ci.yml` 支持 `workflow_dispatch` 并直接输出 `firmware-esp32s3-n16r8` 实机固件产物。
-
-## 主要功能
-
-| 功能 | 能做什么 | 使用边界 |
+| 能力 | 用途 | 说明与边界 |
 | :--- | :--- | :--- |
-| **AirPrint / IPP** | 从苹果设备及兼容的 Android/Mopria 等系统打印服务发起打印 | 需要匹配的内置编码器和兼容目标，不是所有 USB 打印机都能用 |
-| **RAW TCP 9100** | 将电脑或 App 驱动生成的数据直通 USB | 要求 USB 打印机类 `7/1/1` 或 `7/1/2`；不是 PDF 转换器，也不是双向 CAPT 代理 |
-| **中文网页工作台** | PDF/图片打印、预览、旋转裁切、证件拼版、本地文件库 | Svelte + PDF.js；本地文件属于当前浏览器，不在其他设备间自动同步 |
-| **扫描与 PDF** | 网页 JPEG 扫描、灰度、纸底提白、多页合并 PDF | 指定 Canon/Brother 平板或网络 HTTP eSCL；不支持 ADF，Brother USB 仅网页扫描 |
-| **独立打印/扫描目标** | 分别选择 USB / 网络 TCP 9100 打印及 USB / HTTP eSCL 扫描 | 同一 USB 设备共享作业锁，独立后端可并行 |
-| **诊断与升级** | 只读 USB 事件页、签名 `.espota` 升级、物理授权裸 `.bin` 维护 | 可选 LAN 口令不等于覆盖所有接口的管理员鉴权 |
+| **AirPrint / Mopria (IPP 631)** | iPhone、iPad、Mac 及兼容 Android 设备免驱无线打印 | 本地 ESP32-S3 直接光栅编码，不依赖电脑、NAS 或 CUPS；Brother HL-2260D 支持自动双面 |
+| **RAW TCP 9100** | Windows / Linux 原厂驱动高速透传打印 | 直通 USB 打印机类 `7/1/1` 或 `7/1/2`；Windows 添加端口时请关闭 SNMP 状态查询 |
+| **精简中文网页工作台** | 浏览器上传 PDF / 图片直接打印、预览、裁切旋转、证件拼版 | Svelte + PDF.js 前端本地渲染；内置单面 / 长边双面 / 短边双面选项与全宽打印列表 |
+| **只读 USB 诊断** | `/usb-diagnostics.html` 与 `GET /api/usb-diagnostics` | 查看最近 32 条 USB 枚举与作业事件，不含 Wi-Fi 凭据或文档内容 |
+| **专属签名 OTA** | `/update` 网页上传 `ESPSIGN1` `.espota` 固件包 | 仅接受由对应 P-256 私钥签名且版本号严格递增的固件，20 秒自检确认、180 秒失败自动回滚 |
+| **虚拟 USB (USB/IP 3240)** | 可选将 USB 打印机透传至局域网电脑 | 按需接管，独占期间不可同时使用 AirPrint / 9100；详情见 [USB/IP 说明](docs/usbip.zh-CN.md) |
+
+## 系统拓扑与端口
+
+```text
+           局域网路由器（2.4 GHz Wi-Fi / 建议静态 DHCP 绑定）
+                                 │
+                                 │ Wi-Fi 2.4 GHz
+                    ┌────────────▼────────────┐
+                    │   ESP32-S3-N16R8 开发板  │
+                    │  OnePrint 定制版 0.4.57 │
+                    │  Web:80 · IPP:631 · 9100 │
+                    └────────────┬────────────┘
+                                 │ 原生 USB-OTG 数据线
+                    ┌────────────▼────────────┐
+                    │    Brother HL-2260D     │
+                    │   USB ID: 04f9:006d     │
+                    │ 驱动: brother-brlaser   │
+                    └─────────────────────────┘
+```
+
+| 入口 / 端口 | 路径或协议 | 说明 |
+| :--- | :--- | :--- |
+| **网页工作台** | `http://<设备IP>/` 或 `http://oneprint.local/` | 首页、文件打印（`/#/printer`）、本地文件、文档处理与设备设置 |
+| **无线固件更新** | `http://<设备IP>/update` | 手动上传已签名 `.espota` 升级包（隐藏官方云更新卡片） |
+| **OTA 状态查询** | `http://<设备IP>/update/status` | 返回当前版本、活动分区（`ota_0` / `ota_1`）、`valid` 与锁定状态 |
+| **USB 诊断页** | `http://<设备IP>/usb-diagnostics.html` | 只读 USB 枚举、匹配驱动与近期事件诊断 |
+| **AirPrint / IPP** | TCP `631`（`/ipp/print`） | 系统级免驱打印与双面属性协商 |
+| **Windows RAW** | TCP `9100` | 原厂驱动 TCP/IP 端口直通打印 |
+| **USB/IP** | TCP `3240` | 可选虚拟 USB 透传端口 |
 
 ## 快速开始
 
-### 1. 准备与接线
+### 1. 硬件准备与安全接线
 
-准备 **ESP32-S3-N16R8**（16 MB Flash、8 MB Octal PSRAM）、合适的电源、OTG 数据线和有匹配驱动的打印机。选购前先看[兼容范围](#打印机兼容范围)。
+准备 **ESP32-S3-N16R8** 开发板（16 MB Flash / 8 MB Octal PSRAM，如 YD-ESP32-23）、稳定 5 V 供电、OTG 数据线与目标 USB 打印机。
 
-- 电脑接开发板 **COM/UART** 口，用于首次烧录。
-- 打印机接开发板 **原生 USB/OTG** 口，不是串口转换口。
-- 按板卡原理图提供 USB **5 V VBUS**，不要盲目短接焊盘。
-- 尚未安装适用固件时，先看[构建与烧录](#构建与烧录)。**不要将 QEMU 镜像刷入实机。**
+- **COM / UART 口**：仅用于首次有线刷机与 115200 波特率串口日志调试。
+- **原生 USB / OTG 口**：连接打印机（不是串口转换口），按板卡原理图提供 5 V VBUS。
 
-<a id="手机热点配网"></a>
+> [!CAUTION]
+> **USB-OTG 5 V 供电安全提示**：如果开发板背面已短接 `USB-OTG` 焊盘以向外输出 5 V VBUS，**将 `COM` 口连接电脑进行有线刷机或查看串口前，务必先拔掉 `USB` 口上的打印机线**，防止两路 5 V 电源倒灌损坏接口或主板。
 
-### 2. 手机热点配网
+### 2. 首次手机热点配网
 
-1. 未配置的板子开机后，连接 **`OnePrint-Setup-XXXXXX`**，初始 WPA2 密码 **`12345678`**。手机提示“无互联网”时选择保持连接。
-2. 打开 **`http://192.168.4.1/`**，选择 **2.4 GHz** Wi-Fi 并提交密码。设备验证连接并取得 IPv4 后才保存，失败不覆盖原有可用配置。
-3. **热点仍开启时**，进入页面底部 **`/manage`** 修改初始热点密码。如果配网已完成、热点已关闭，可按下面的 BOOT 操作重新进入。
-4. 手机/电脑切回与打印桥相同的局域网，访问配网页显示的 IP；支持 `.local` 解析时也可打开 **`http://oneprint.local/`**。
+1. 未配网的板子上电后，手机连接热点 **`OnePrint-Setup-XXXXXX`**（初始 WPA2 密码 **`12345678`**），提示“无互联网”时选择保持连接。
+2. 浏览器访问 **`http://192.168.4.1/`**，选择 **2.4 GHz** Wi-Fi 并输入密码；设备连网拿到 IPv4 后才写入配置，失败不会覆盖原有可用配置。
+3. 热点仍开启时，建议访问页面底部 **`/manage`** 修改默认热点密码。
+4. 切回同一局域网，在路由器中为设备绑定静态 IP，之后通过 `http://<设备IP>/` 或 `http://oneprint.local/` 访问。
 
-升级保留已有发现名称和主机名；旧设备不一定叫 `oneprint.local`，请使用原地址。空闲时长按 **BOOT 至少 6 秒后松开**可重开配网（OLED 休眠时先短按唤醒）。热点内可恢复 DHCP，无需重输已保存的 Wi-Fi 密码；连接原 Wi-Fi 失败约 30 秒也会自动进入热点。
+> 空闲时长按 **BOOT ≥ 6 秒后松开**可重开配网热点（可在热点中恢复 DHCP，无需重输已保存 Wi-Fi 密码）；连续连接原 Wi-Fi 失败约 30 秒也会自动拉起热点。
 
-### 3. 开始打印或扫描
+### 3. 日常打印方式
 
-| 使用方式 | 操作 |
+| 客户端 | 操作方法 |
 | :--- | :--- |
-| **iPhone / iPad / Mac** | 系统“打印”中选择 OnePrint 或已保存的名称；使用工作台配置的 **AirPrint 默认目标** |
-| **网页打印** | 打开 **文件打印**（`/#/printer`），上传 PDF/图片、选择目标并提交；查看作业最终状态 |
-| **Windows 原厂驱动** | 添加标准 TCP/IP 端口，填写打印桥 IP，选择 **RAW / 9100**，关闭 SNMP 状态查询，使用对应型号驱动 |
-| **网页扫描** | 打开 **网页扫描**（`/#/scanner`），首次建议“玻璃板、A4、150 dpi”；受支持 Canon 可用 AirScan/eSCL，Brother USB 不发布 AirScan |
+| **iPhone / iPad / Mac** | 系统「打印」中选择 OnePrint（或自定义发现名），支持直接勾选双面打印 |
+| **Android (Mopria)** | 系统打印服务自动发现局域网 IPP 打印机 |
+| **网页端上传打印** | 打开工作台「上传并打印」或 `/#/printer`，拖入 PDF / 图片，在弹窗中选择单面 / 长边双面 / 短边双面并提交 |
+| **Windows 原厂驱动** | 添加标准 TCP/IP 端口 → 填入设备 IP → 协议选 **RAW**、端口 **`9100`** → **取消勾选“启用 SNMP 状态”** → 选择 Brother HL-2260D 官方驱动 |
 
-**手机 App 通过 9100 能打印，不等于内置 AirPrint 驱动已支持该机型。** App 可能自带编码器；HTTP/IPP 请求成功也不代表已经出纸。
+## 端到端自动双面打印
 
-**HP LaserJet 1020：网页能打、Windows 9100 出白纸。** 工作台识别到 USB 型号 `03f0:2b17` 后，会在「打印机」页显示 Windows 驱动和端口设置。先在 Windows「打印机属性 → 高级 → 驱动程序」核对是否为 HP LaserJet 1020 专用驱动；不要选通用 PCL / PS 驱动。使用现有 RAW 9100 端口打一张 Windows 测试页。若用的是正确驱动仍出白纸，核对端口与设备日志；重新上传冷启动 `.dl` 固件不会改变 Windows 的打印数据。
+Brother HL-2260D 采用 `Owl-Maintain/brlaser`（HBP）协议，双面打印要求 `cupsBackSide: Rotated`（Apple URF `DM3` / PWG `rotated`）并配合 PCL 双面指令 `\033&l2S`（单面为 `\033&l0S`）。本分支已在全链路完成适配：
 
-**可选的 CUPS 兜底：** USB 打印机本地未匹配时，已完成云登记的设备会在工作台自动提供经过验证的转换方案，无需手选驱动。经用户确认，仅将本次所选页面交给服务器临时转换。实机出纸通过后，运维可发布签名规则，让符合条件的设备自动更新本地匹配。详见 [CUPS 部署与验证说明](server/oneprint-control/README.md#optional-cups-job-conversion-and-promotion-to-local-configuration)。AirPrint、RAW 9100 和扫描不走这个转换通道。
-
-## 打印机兼容范围
-
-**目前不能宣称“已支持 6000 种打印机”。** [2026-12-05 目录审计](docs/printer-compatibility.md)检查了 **6,023 条记录**，其中 **3,308 条匹配已有编码器**。这是身份匹配统计，不是实机支持数，更不是固件内置了 6,023 个可用驱动。
-
-| 机型 / 协议族 | 已实现路径 | 证据与限制 |
+| 层级 | 关键文件 | 实现内容 |
 | :--- | :--- | :--- |
-| **Canon MG2550S** | BJL 打印；平板网页扫描 / eSCL | 上游报告实机验证，不代表所有 MG2500 别名都已验收 |
-| **Canon MG2580S / MG2500 别名** | MG2500 配置；平板扫描后端 | MG2580S 在 ESP32 上扫描 `StartJob` 初始化失败；匹配型号不等于测通 |
-| **其他 Canon PIXMA** | 部分 BJL 配置与平板后端 | 主要为上游或配置覆盖，未另行记录的型号不承诺实机支持，系列见下方 |
-| **Canon G1010 / G1810** | 实验性 `canon-g1010`，300/600 dpi | 参考数据流测试；G1810 实机出纸未验证（[说明](docs/canon-g1010-experimental.md)） |
-| **Brother MFC-7360 / 7360N** | HBP 黑白单面；平板网页扫描 | 7360 有下文限定的历史实机记录；7360N 及完整分辨率/客户端矩阵待验收（[打印](docs/brother-mfc7360.md)、[扫描](docs/brother-web-scan.md)） |
-| **Brother MFC-7470D** | BR-Script3 / PostScript 黑白单面；平板网页扫描 | 部分宿主机/仿真检查，不是实机打印或扫描验收 |
-| **Brother brlaser 系列** | Owl-Maintain brlaser 表中的 101 款黑白 HBP/PCL/PJL 机型；600 dpi 单面 | 匹配与样张对照上游，逐机型实机出纸未验证（[说明](docs/brother-brlaser.md)） |
-| **Brother HL-720/730** | Ghostscript `gdevhl7x` 风格 HBP/GDI 流；300/600 dpi、A4/Letter 单面 | 合成流已解码回像素；实机出纸未验证（[说明](docs/brother-brlaser.md)） |
-| **较老的 Brother PCL 机型** | command-set 匹配失败时，Gutenprint model=2/3/6 表项分别回退到通用 PCL2/PCL3/PCL6 | 回退 profile 仍属试验性；HL-720/730 使用独立的试验性 `brother-hl7x0` profile（[说明](docs/brother-brlaser.md)） |
-| **Brother 彩色 PCL 激光机** | Gutenprint 5.3.6 彩色机型 HL-2400CeN、HL-2600CN、HL-3400CN、HL-3450CN、HL-4040CN，走 `generic-pcl-color` | RGB 彩色路径；仅完成合成 300/600 dpi 验证（[说明](docs/brother-brlaser.md)） |
-| **Canon CAPT LBP 系列** | 独立双向 USB CAPT v2/v3 驱动 | 合成协议与回归测试覆盖，逐款实机验收待完成（[记录](docs/capt-validation.md)） |
-| **HP 主机驱动型激光打印机** | ZjStream / ZjStream Pro / XQX 编码器 | 逐型号实验性支持；冷启动文件仅准入 1018/1020（[说明](#hp-冷启动固件)） |
-| **标准协议 / 热敏标签机** | PCL5e、PCL-XL、PostScript L2、PCLm、IPP/PWG、Brother HBP、ESC/P-R、SPL2、ESC/POS、TSPL、ZPL II | 协议或型号匹配不是逐款实机验证（[审计](docs/printer-compatibility.md)） |
-| **Samsung / Xerox / Dell QPDL v3** | 600 dpi 黑白 QPDL v3：19 款 Samsung、Xerox Phaser 3140/3155、Dell B1160/B1163/B1165 | 仅匹配器与样张覆盖；实机出纸和逐型号边距未验证（[说明](docs/qpdl-v3-family.md)） |
-| **SPLC / SPL-C 彩色激光** | 没有原生彩色 SPLC 编码器；设备存在 IPP-over-USB 7/1/4 时可走 URF/PWG | 不宣称彩色驱动支持；没有 IPP-over-USB 的设备仍为未匹配（[说明](docs/splc-color.md)） |
+| **光栅与驱动** | `components/airprint/printer_driver.c`、`raster.c`、`components/printers/brother_7360.c` | 启用 `.duplex = true` 与 PCL `\033&l2S`；声明 URF `DM3` / PWG `rotated` 并解析页头 `Duplex` / `Tumble` |
+| **IPP 与 mDNS** | `components/airprint/airprint.c`、`src/airprint_esp.c` | 广播 `Duplex=T`、`sides-supported` 与 `pwg-raster-document-sheet-back=rotated`；补充 `IPP_OP_SEND_DOCUMENT` 两步提交 `sides` 解析兜底并在 `Get-Job-Attributes`、`/api/state`、`/events` 回显双面状态 |
+| **网页工作台** | `web/src/components/PrintDialog.svelte`、`web/src/lib/print.ts`、`web/src/views/PrinterView.svelte` | 提供单面 / 长边翻页 / 短边翻页切换；长边翻页背面自动 180° 预旋转；多份奇数页自动补空白背面；**总页数为 1 页时自动回落单面**；打印列表实时显示 `双面(长边)` / `双面(短边)` |
 
-<details>
-<summary>展开查看 Canon 配置系列与 CAPT 驱动 ID</summary>
+## 专属签名 OTA 与刷机
 
-- Canon BJL 平板系列：MG2400、MG2500、MG2900、MG3000、E460、E470、E3100、TS3100、MP230/250/270/280/490/493/495、MX340/350/360/410/420（仅玻璃板）。
-- 仅打印配置包括 P200、iP2700/iP2800 系列。系列名不保证每个地区型号都可用。
-- CAPT：`canon-capt`（LBP2900）、`canon-capt-lbp3000`（LBP3000）、`canon-capt-v3`（LBP3010/3018/3100）、`canon-capt-lbp6000`（LBP6000/6018）。单向 RAW 透传不能代替这些驱动的双向协议处理。
-- USB 直连**一次接一台打印机**，结合精确 VID:PID、IEEE 1284 身份/命令字段及受支持接口选择驱动；设备已枚举仍可能没有可用编码器。
+### 无线签名 OTA 升级（推荐，免拔线）
 
-</details>
+设备信任 [src/ota_public_key.inc](src/ota_public_key.inc) 中的 65 字节非压缩 P-256 公钥；`ota_signed_header()` 要求新包版本号**严格大于**设备当前运行的 `PROJECT_VER`。
 
-## USB 打印和扫描排队
+1. **递增版本并推送构建**：修改 [CMakeLists.txt](CMakeLists.txt) 中的 `PROJECT_VER`（如 `0.4.57` → `0.4.58`），提交推送至 `main` 并触发 GitHub Actions：
+   ```bash
+   git push origin main
+   gh workflow run ci.yml --repo labre3113/ESP32-S3-PrintServer --ref main
+   ```
+2. **获取实机固件**：待 CI 完成后，从 `firmware-esp32s3-n16r8` 产物下载 `usb_host_probe.bin`（建议存放在已被 `.gitignore` 忽略的 `dist-bin/<版本>/`）。
+3. **本地私钥签名并验签**：使用本地离线保存的 P-256 私钥将 `usb_host_probe.bin` 封装为 `ESPSIGN1` `.espota` 包，再用仓库脚本校验签名与摘要：
+   ```bash
+   python tools/verify_ota.py dist-bin/0.4.58/oneprint-0.4.58.espota src/ota_public_key.inc
+   ```
+4. **上传升级并验证**：浏览器打开 `http://<设备IP>/update` 上传 `.espota` 文件（或运行 `python tools/signed_ota.py <设备IP> <pkg.espota>`）。设备重启并在约 20 秒内自检确认（180 秒未确认自动回滚），全程保留 Wi-Fi 与 NVS 配置。升级后检查状态：
+   ```bash
+   curl http://<设备IP>/update/status
+   # 期望输出包含新版本号、切换后的 ota 分区、valid 与 locked
+   ```
 
-普通模式下，同一台 USB 一体机的工作台／AirPrint 打印、RAW 9100 和网页／eSCL 扫描共用一个入口队列，先到先等，设备释放后自动开始。工作台会显示「扫描已排队」，也可取消等待。长作业不抢占；等待上限 90 秒，队列满、设备拔掉或等待超时会返回失败，不会自动重发。
+> [!WARNING]
+> **严禁**将 `build-qemu/` 仿真镜像或整片合并镜像（`0x0`）用于 `/update` 网页升级，也**严禁**将 QEMU 镜像刷入实机。
 
-等待的是已提交的请求，不是离线文件存储：浏览器或客户端需要保留连接。仍只接受一个未完成的 IPP 作业、一个已提交执行的扫描请求；这不是多文档后台打印队列。USB/IP 实验模式的 Windows 原厂作业不经过该调度。
+### 应急有线刷机（保留 Wi-Fi 与 NVS）
 
-## 虚拟 USB（USB/IP，实验性）
-
-默认关闭。设置 `USBIP=1`（`MODE=normal`）并重编译后，电脑可尝试通过 TCP `3240` 挂载 USB 一体机；设备白名单中同一条规则必须同时允许打印和扫描。开启后，这台 USB 一体机由透传模式独占，不能同时走 AirPrint、9100 或网页扫描。参见 [启用方式和 Windows 验证步骤](docs/usbip.zh-CN.md)。
-
-## 工作台与网络目标
-
-- **默认打印机**（`/#/printer`）：USB / 网络 TCP 9100 免重启切换，系统 AirPrint 使用此目标。应按打印机实际语言选择 `generic-pcl5e`、`generic-ps` 等匹配编码器，端口可连接不等于兼容。
-- **工作台打印机**：保存一台受支持 USB 目标及最多 **四台 RAW 网络目标**，每次文件打印独立选择。工作台 IPP 一次处理一项作业；额外队列不单独广播、不转发 IPP-only 目标。打印桥的 9100 入站仍直通 USB。
-- **扫描仪**（`/#/scanner`）：独立选择 USB / 网络 **HTTP eSCL**，不支持 HTTPS、ADF；网络扫描不会新增 USB 扫描驱动。
-- **设备设置**（`/#/settings`）：管理发现名称、主机名、DHCP/静态 IPv4、打印/扫描白名单。网络配置变更会重启；普通模式下白名单无需重启，对新请求生效；USB/IP 模式下局域网页面只读，修改需回到配网热点。
-- 白名单默认关闭，最多 **12 条 IPv4 / IPv6 / MAC 规则**，分别授权打印、扫描。MAC 依赖同链路 ARP/NDP 解析，不能可靠识别跨路由设备且可被冒用，不是身份认证。可从配网热点 **`/access`** 恢复访问。
-
-## HP 冷启动固件
-
-部分 HP 激光机断电后需要重新下发 RAM 固件。OnePrint 可以缓存用户上传的 `.dl` 文件，再通过 USB 下发。**这是打印机 RAM 固件，不是 ESP32 OTA 固件。** 安装包不包含此文件。
-
-1. 打开 **打印机 → 冷启动打印机固件槽**。已连接时按 USB 自动选型；未连接时手动选型号。
-2. 上传有权使用的文件。仅准入已核验的 **HP LaserJet 1018（`03f0:4117`）和 1020（`03f0:2b17`）** 文件，按 USB 身份、大小及 SHA-256 校验。P1007/P1008 等未核验文件仍被拦截，哈希不是 HP 签名。
-3. 后续冷启动优先使用本地缓存，打印任务等初始化确认后再走 USB。可在工作台显式开启在线匹配：默认关闭。点击「获取设备登记码」，由管理员按 HP 1018 / 1020 的 USB 型号授权；仅在缺少有效缓存时才请求签名清单并下载。[打印机 RAM 固件 API 与 ESP32 签名 OTA API](server/oneprint-api/README.md) 完全分开。**「已下发，待确认」表示尚未放行打印**；固件就绪也不代表实际出纸。
-4. 更换文件时，在原 `prn_fw` 分区内先写备用槽并回读校验，再启用新缓存；仍只有一份文件生效。旧板没有合适的分区时，页面会说明原因。
-
-见[使用和迁移说明](docs/hp-coldboot-safety.md)及[本轮验证记录](docs/hp-coldboot-optimization-validation.md)。HP 实机冷启动和完整出纸仍待验收。此功能需要 OnePrint 接管 USB，在独占 USB/IP 模式不工作。
-
-## 硬件与按键
-
-| 接线 | 用途 |
-| :--- | :--- |
-| **COM / UART** | 电脑烧录、115200 波特率串口日志 |
-| **原生 USB / OTG** | 连接打印机；按原理图提供 VBUS |
-| **GPIO48 WS2812** | RGB 状态灯，独立于红色电源灯 |
-| **可选 SSD1315 OLED** | `VCC → 3V3`、`GND → GND`、`SCL → GPIO41`、`SDA → GPIO42`，上电前接好 |
-| **可选按键** | `GPIO4 ↔ GND` 与 BOOT 同功能；`GPIO5 ↔ GND` 为 `on_user_button()` 扩展入口 |
-
-| BOOT / GPIO4 操作 | 动作 |
-| :--- | :--- |
-| OLED 休眠时短按 | 仅唤醒屏幕 |
-| 空闲且屏幕亮起/无屏幕时短按 | 开始扫描 |
-| 空闲时双击 | 打印内置测试页 |
-| 作业中长按约 2 秒 | 取消作业 |
-| 空闲长按 3–5 秒后松开 | 解锁裸 `.bin` OTA 2 分钟，通过串口读取一次性验证码 |
-| 空闲长按 ≥ 6 秒后松开 | 重启进入配网热点 |
-
-状态灯：**蓝色慢闪**＝连接中，**蓝色常亮**＝配网；**黄色**＝在线但没有受支持的 USB 打印机；**绿色常亮/闪烁**＝USB 就绪/打印；**青色闪烁**＝扫描；**紫色慢闪/快闪**＝裸 OTA 解锁/更新与验证（**勿断电**）；**红色闪烁**＝近期失败；**白色短闪**＝识别打印机请求。黄色表示 USB 状态，不代表网络目标不可用。
-
-<details>
-<summary>展开查看实物接线与工作台截图</summary>
-
-<p align="center">
-  <img src="docs/IMG_3577.jpeg" alt="OnePrint 打印桥实物与外壳" width="76%" />
-  <img src="docs/amazon.png" alt="双 USB 接口 ESP32-S3 开发板示例" width="42%" />
-  <img src="docs/IMG_3538.jpeg" alt="COM 串口连接" width="42%" />
-  <img src="docs/IMG_3568.jpeg" alt="SSD1315 OLED 接线与状态显示" width="76%" />
-</p>
-
-| 工作台概览 | 文件打印 |
-| :---: | :---: |
-| ![工作台](docs/screenshot-workbench.png) | ![打印](docs/screenshot-printer.png) |
-| **网页扫描** | **本地文件** |
-| ![扫描](docs/screenshot-scanned.png) | ![文件](docs/screenshot-files.png) |
-| **文档处理** | **USB 诊断** |
-| ![文档处理](docs/screenshot-process.png) | ![USB 诊断](docs/screenshot-usb-diag.png) |
-
-</details>
-
-## 网页固件更新（OTA）
-
-**先核对板型、镜像配置与验证状态。** OnePrint 文件名、源码版本号或构建成功，都不等于客户发布验收通过。
-
-| 包类型 | 使用方式 |
-| :--- | :--- |
-| **签名 `.espota`** | 打开 `/update`；要求高于当前 `MAJOR.MINOR.PATCH`，且由设备已信任的密钥签名，无需 BOOT/串口授权 |
-| **未签名应用 `.bin`** | 物理维护流程：空闲长按 BOOT 3–5 秒，串口读取验证码（120 秒、最多 5 次），在 `/update` 上传 |
-| **手动 OTA `.zip`** | 先解压，仅上传应用 `.bin`，不要上传 ZIP |
-| **整片合并镜像 / QEMU 镜像** | **不得用于 OTA；QEMU 镜像也不得刷入实机** |
-
-应用内部构建名仍为 `build/usb_host_probe.bin`。分发命名约定为 `OnePrint-esp32s3-n16r8-<版本>-ota-unsigned.bin` / `-ota-manual.zip`，不代表已有对应正式下载包。改名不改变签名信任、镜像身份或已保存设置。
-
-已取得有效签名包时，也可使用：
+仅在设备无法通过无线升级时使用。**先拔掉 USB 口上的打印机线**，再通过 COM 口仅刷写 `0xf000` 与 `0x20000`（跳过 `0x9000` NVS 分区）：
 
 ```powershell
-python tools/signed_ota.py oneprint.local next.espota
-# 配置了 LAN_TOKEN 时，使用工具的 --token 选项提供口令。
+python -m esptool --chip esp32s3 --port COM4 --baud 460800 write-flash `
+  --flash-mode dio --flash-freq 80m --flash-size 16MB `
+  0xf000 dist-bin\0.4.57\ota_data_initial.bin `
+  0x20000 dist-bin\0.4.57\usb_host_probe.bin
 ```
 
-HTTP `202` 仅表示已接受，需查看 `/update/status` 的**目标版本、切换后分区及 `valid`**。服务稳定约 20 秒后确认；180 秒内未确认会回滚。OTA 保留 NVS。签名包需要匹配的维护者密钥；`tools/sign_ota.ps1` 依赖原 Windows CNG 密钥容器环境，仅克隆代码不能生成设备信任的签名。
+裸应用 `.bin` 也可在物理接触设备时通过「空闲长按 BOOT 3–5 秒 → 串口读取一次性验证码 → `/update` 上传」完成本地维护。
+
+## 硬件接线与按键
+
+| 接口 / 外设 | 说明 |
+| :--- | :--- |
+| **COM / UART** | 电脑有线烧录、115200 波特率串口日志 |
+| **原生 USB / OTG** | 连接打印机（按开发板原理图提供 5 V VBUS） |
+| **GPIO48 WS2812** | 板载 RGB 状态灯（独立于电源红灯） |
+| **可选 SSD1315 OLED** | `VCC → 3V3`、`GND → GND`、`SCL → GPIO41`、`SDA → GPIO42`（上电前接好） |
+| **可选扩展按键** | `GPIO4 ↔ GND` 同 BOOT 功能；`GPIO5 ↔ GND` 为 `on_user_button()` 入口 |
+
+| BOOT / GPIO4 操作 | 当前行为（`0.4.57`） |
+| :--- | :--- |
+| OLED 休眠时短按 | 仅唤醒屏幕 |
+| 空闲时双击 | 打印内置测试页 |
+| 作业中长按约 2 秒 | 取消当前打印作业 |
+| 空闲长按 3–5 秒后松开 | 解锁裸 `.bin` OTA（120 秒有效，串口打印一次性验证码） |
+| 空闲长按 ≥ 6 秒后松开 | 重启并进入配网热点模式 |
+
+**状态灯速查**（详见 [docs/status-led.md](docs/status-led.md)）：**蓝慢闪**＝连接 Wi-Fi，**蓝常亮**＝配网热点；**黄**＝在线但未匹配 USB 打印机；**绿常亮/闪烁**＝USB 就绪/打印中；**紫慢闪/快闪**＝OTA 解锁/刷写验证（**切勿断电**）；**红闪**＝近期作业报错；**白短闪**＝设备识别请求。
+
+<details>
+<summary>展开查看硬件接线与界面参考图</summary>
+
+<p align="center">
+  <img src="docs/IMG_3577.jpeg" alt="OnePrint 打印桥实物" width="76%" />
+  <img src="docs/amazon.png" alt="双 USB 接口 ESP32-S3 开发板示例" width="42%" />
+  <img src="docs/IMG_3538.jpeg" alt="COM 串口连接" width="42%" />
+  <img src="docs/IMG_3568.jpeg" alt="SSD1315 OLED 状态显示" width="76%" />
+</p>
+
+| 工作台概览（上游参考） | 文件打印（上游参考） |
+| :---: | :---: |
+| ![工作台](docs/screenshot-workbench.png) | ![打印](docs/screenshot-printer.png) |
+| **本地文件** | **USB 诊断** |
+| ![文件](docs/screenshot-files.png) | ![USB 诊断](docs/screenshot-usb-diag.png) |
+
+</details>
 
 ## 故障排查
 
-| 现象 | 优先检查 |
+| 现象 | 排查建议 |
 | :--- | :--- |
-| **网页访问不了** | 同一局域网、原有 IP/主机名、路由器客户端列表、访客隔离；`.local` 失败先用 IP，静态 IP 错误可按 BOOT 配网恢复 DHCP |
-| **“打印机不再可用”** | 先检查打印桥能否访问及 USB 诊断，再看匹配驱动、作业终态和客户端发现，不直接归因为 Wi-Fi |
-| **检测到 USB，但没有内置驱动** | 枚举不等于编码器支持。记录机型、VID:PID、已接管接口和驱动，不要强套其他 Canon/HP 配置 |
-| **App 走 9100 能打，AirPrint 不能** | App 可能提供自身编码器；检查桥内驱动。单向 9100 不能代替 CAPT 双向交互 |
-| **只打印四分之一 / 一半** | 检查最终作业错误、USB 供电/数据线、机型/编码器和分辨率；重启前记录失败阶段与端点，仅提供不含文档的诊断元数据 |
-| **MG2580S 扫描停在 0 行 / `StartJob`** | 属已知初始化失败；两端保持供电，仅重插打印机 USB 数据线，识别后重试。此操作是恢复尝试，不是兼容性修复 |
-| **HP 显示已缓存仍不能打** | 看型号绑定、当前连接是否仍需固件及独立 USB 下发状态；缓存/历史成功不证明当前打印成功 |
+| **网页无法访问** | 确认在同一局域网且未开启访客隔离；`.local` 不可用时改用静态 IP；静态 IP 配错可长按 BOOT ≥ 6 秒进热点恢复 DHCP |
+| **iOS / Mac 提示“打印机不再可用”** | 先访问 `/usb-diagnostics.html` 确认 USB 枚举与驱动匹配，再核对作业终态与局域网 mDNS 发现 |
+| **Windows 9100 端口卡住或异常** | 确认端口协议为 **RAW 9100** 且已**关闭 SNMP 状态查询**，并使用打印机原厂对应型号驱动 |
+| **双面打印背面方向倒置** | Brother HL-2260D 使用 `rotated`（URF `DM3`）；确认客户端未叠加额外手动翻转，网页端可切换长边/短边翻页测试 |
+| **OTA 上传后版本未变** | 检查新包 `PROJECT_VER` 是否严格高于当前运行版本、是否由与 `src/ota_public_key.inc` 匹配的私钥签名，并查看 `/update/status` |
 
-工作台进入 **USB 诊断**，或打开 **`/usb-diagnostics.html`**（API：`GET /api/usb-diagnostics`），查看最近 **32 条** USB 事件及失败阶段/端点。该页只读，不显示设备序列号、Wi-Fi 凭据或文档内容，也不提供原始串口日志、重启或烧写入口。
+## 安全与运维红线
 
-## 当前状态与已知问题
-
-- **历史实机记录，不代表当前候选验收**：MFC-7360 在 `0.3.18-brother-tail` 测通 A4 / 150 dpi 平板流式扫描，`0.3.19-zh-ui` 记录一次 iPhone AirPrint 单页成功；`0.3.20-workbench` 完成签名 OTA 与启动确认，但该次未重复打印/扫描。300/600 dpi 扫描、Windows 9100 出纸及先前偶发“打印机不再可用”的原因仍待验收。
-- **待实机验收**：MFC-7470D、MFC-7360N、G1810、CAPT 各型号、HP 冷启动下发及网络打印机出纸。MG2580S 仍有上文的扫描初始化故障。
-- **完整 native 集成尚未全通过**：仍记录有 IPP Everywhere JPEG 失败、URF/PWG 输出差异、扫描 unread bytes 违规，以及 `components/airprint/ipp.c:189` 的 UBSAN NULL 参数诊断。
-- **通用 QEMU 验收仍未通过**：曾观察到 600 dpi IPP 失败/停滞及 300 dpi 扫描内存不足；请按日期与镜像查阅记录，不拼接不同轮次的结果。QEMU 不覆盖实体 USB OTG 或打印机 RAM 固件下发。
-
-[本轮 HP 冷启动验证](docs/hp-coldboot-optimization-validation.md)、[历史 HP 验证](docs/hp-coldboot-validation.md)、[CAPT 验证](docs/capt-validation.md)和[工程记录](AGENTS.md)分别说明专项通过、总体遗留失败与实机证据。某个子集通过或主分支 CI 绿灯不能覆盖上述限制。
-
-## 安全与隐私
-
-- **仅用于可信局域网**，不要把 IPP、9100、HTTP、扫描、诊断或 OTA 映射到公网。HTTP/RAW 流量不加密。
-- 从 `0.3.46` 起，云支持默认开启。设备联网后会自动出现在云管理的「待确认登记」，用户不需要按键、签名或复制登记码；管理员核对设备编号并确认一次即可。确认前不上传诊断，远程 OTA 与适配配置需在工作台单独开启。关闭云支持后会保存，重启和升级不会重新打开。见[云登记与旧版兼容说明](server/oneprint-control/README.md#device-authorization)。USB/IP 虚拟打印机模式下不启动云平台；云端转换需要本地打印机。
-- 局域网管理员保护默认未启用，以兼容旧设备。启用后，网络、白名单、云支持、打印/扫描目标修改、队列修改、冷启动固件写入及 USB 诊断需要登录。首次启用或忘记密码：先在配网热点修改默认热点密码，再现场长按 BOOT 进入私有热点，打开 `/admin`，验证热点密码并设置独立管理员密码（16–63 个可打印 ASCII 字符，建议使用密码管理器随机生成）。自动配网恢复不提供管理员重设。日常登录与改密在工作台「设备设置」完成，无需按键。普通打印、扫描、队列选择及签名 OTA 保留原授权规则。局域网页面使用 HTTP，仅在可信网络使用；不要将其暴露到公网。IP/MAC 白名单不是身份认证。
-- OTA 签名验证发布者，不验证上传者。请在配网热点开启时修改默认热点密码。
-- Wi-Fi 设置保存在 NVS，默认未启用 Flash 加密。不要分享整片 Flash 备份、`.env` 或生成的 `src/local_config.h`。
-- 配网模式不开放正常打印、扫描与 OTA 服务。本地文件库属于当前浏览器；报障不要附上私人文档/扫描内容。
+- **严禁提交私密文件**：OTA 私钥（`.pem`）、`.env`、`src/local_config.h`、整片 Flash 备份以及本地构建产物 `dist-bin/` 均不得提交至 Git 仓库。
+- **仅限可信局域网**：不要将 HTTP 80、IPP 631、RAW 9100、USB/IP 3240 端口映射至公网；配网热点开启后建议及时通过 `/manage` 修改默认热点密码。
+- **同步上游注意**：从上游 `OnelongX/ESP32-S3-PrintServer` 合并更新时，注意保留本地的 [src/ota_public_key.inc](src/ota_public_key.inc)、[CMakeLists.txt](CMakeLists.txt) 递增版本号以及定制界面/双面改动。
 
 ## 开发与测试
 
-### 构建与烧录
+### 前端工作台检查与构建
 
-先激活 ESP-IDF 环境，在仓库根目录运行 Windows 构建：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-n16r8.ps1
+```bash
+cd web
+npm ci
+npm run check   # Svelte / TypeScript 类型检查
+npm test        # 单元测试
+npm run build   # 生成 web/dist
 ```
 
-构建从 `.env.example` / 本地 `.env` 生成配置并打包网页。Wi-Fi 字段可留空走手机配网；`RAW9100=0` 关闭 RAW，`LAN_TOKEN` 为可选口令，`MODE=dev` 为模拟设备而非真实出纸。参见 [.env.example](.env.example)、[platformio.ini](platformio.ini)。
-
-实机应用为 `build/usb_host_probe.bin`，烧录偏移见 `build/flash_args`，配合已激活的 ESP-IDF 工具或已配置的 PlatformIO 上传流程使用。**从 `0x0` 写入整片合并镜像可能覆盖 NVS**；已配网设备优先 OTA，或分段烧录时明确保留 NVS。构建脚本本身不提供客户发布验收。
-
-### 宿主机与网页检查
-
-宿主机套件需 POSIX 环境及对应原生构建依赖。以下命令均从仓库根目录执行，模拟服务独占一个终端：
+### 宿主机模拟服务与 C 套件测试（POSIX 环境）
 
 ```bash
 make -C host
-(cd host && mkdir -p out && ./airprint_host)  # 本机模拟服务：http://localhost:8631/
+(cd host && mkdir -p out && ./airprint_host)   # 本机模拟服务 http://localhost:8631/
+
+# 便携 C 测试套件（ASan + UBSan）
+SKIP_FIRMWARE_BUILD=1 bash tools/run_tests.sh
 ```
 
-另开终端，仍从根目录执行：
-
-```bash
-(cd web && npm ci && npm run dev)
-# 不启动开发服务，仅检查网页源码：
-(cd web && npm run test && npm run check && npm run build)
-# 完整宿主机/协议/浏览器回归（需额外测试依赖）：
-GUTENPRINT=1 AIRPRINT=1 WEB=1 tools/run_tests.sh
-```
-
-### QEMU
+### ESP-IDF 实机与 QEMU 构建
 
 ```powershell
+# 先激活 ESP-IDF 环境（CI 使用 espressif/idf:v6.1.1）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-n16r8.ps1
+
+# QEMU 仿真烟雾测试（产物位于 build-qemu/，切勿刷入实机）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-n16r8.ps1 -Qemu
 python tools/qemu_bridge_smoke.py <path-to-qemu-system-xtensa> --check-timeout
 ```
 
-实机产物位于 **`build/`**，仿真配置位于 **`build-qemu*/`**，不可混用。`-Provisioning`、`-Brother`、`-Brother7470D` 等配置与更多测试流程见 [AGENTS.md](AGENTS.md)。以上是运行方法，不是当前完整套件已通过的声明。
+<details>
+<summary>展开查看上游兼容机型文档与工程参考索引</summary>
 
-## 参与开发与参考
+本分支保留了上游全部内置驱动与详细技术文档，除 Brother HL-2260D 外，其他 USB 打印机兼容范围与专项说明请参考：
 
-机型配置和共享编码器在 [components/printers](components/printers)，通过 `printers.c` 注册；原生测试在 [host](host)，平台适配在 [src](src)，工作台在 [web](web)。新增支持需补回归测试，并区分目录、合成、独立参考、仿真和**实机**证据。新增协议需要真实编码器与传输处理，不是增加型号名或 PPD 就能支持。
+- Brother `brlaser` 驱动与系列说明：[docs/brother-brlaser.md](docs/brother-brlaser.md)
+- 打印机兼容性审计总表：[docs/printer-compatibility.md](docs/printer-compatibility.md)
+- 烧录与分区说明：[docs/flashing.md](docs/flashing.md)
+- 虚拟 USB（USB/IP）配置与验证：[docs/usbip.zh-CN.md](docs/usbip.zh-CN.md)
+- HP 冷启动固件缓存说明：[docs/hp-coldboot-safety.md](docs/hp-coldboot-safety.md)
+- 工程约束与回归测试手册：[AGENTS.md](AGENTS.md)
+- 环境变量与 PlatformIO 配置：[.env.example](.env.example)、[platformio.ini](platformio.ini)
 
-先看[兼容性审计](docs/printer-compatibility.md)、上文各机型文档及 [AGENTS.md](AGENTS.md)。不要提交凭据、厂商固件二进制或私人打印/扫描样本。
+</details>
+
+## 后续规划（`0.4.58` 候选）
+
+- 关闭非 QEMU 环境下 `src/cloud_control.c` 的后台默认 `oneprint.cloud` 轮询，并移除设置页中的 `<CloudSupport />` 卡片。
+- 调整 `src/main.c` 中 `on_press()` 单击 BOOT 键行为，避免纯打印环境下触发扫描报错红灯。
+- 优化 `PrintDialog.svelte` 能力锁定逻辑（覆盖默认 USB 队列）、页脚空耗材分隔符以及多份奇数页双面空白背面提示。
+- 清理 `workbench.ts`、`scan_service.h` 与 `airprint.c` 兜底页中残留的扫描/耗材文案，修复 `PrinterView.svelte` 副标题间距细节。
 
 ## 许可证与致谢
 
-项目采用 [MIT License](LICENSE)。协议研究参考 [Gutenprint](https://gimp-print.sourceforge.io/) 与 [SANE](http://www.sane-project.org/)；内嵌 JPEG DCT 改编自 Independent JPEG Group 的 `jfdctint.c`。网页使用 [Svelte](https://svelte.dev/)（MIT）、[PDF.js](https://mozilla.github.io/pdf.js/)（Apache-2.0）。第三方打印机 RAM 固件另受其使用权约束，不随项目分发。
+本项目基于 [MIT License](LICENSE) 开源。
+
+- 感谢上游项目 [OnelongX/ESP32-S3-PrintServer](https://github.com/OnelongX/ESP32-S3-PrintServer) 与 [ngxson/esp32-usb-to-airprint](https://github.com/ngxson/esp32-usb-to-airprint)
+- 协议与驱动参考 [Owl-Maintain/brlaser](https://github.com/Owl-Maintain/brlaser)、[Gutenprint](https://gimp-print.sourceforge.io/) 及 Independent JPEG Group
+- 前端工作台基于 [Svelte](https://svelte.dev/)（MIT）与 [PDF.js](https://mozilla.github.io/pdf.js/)（Apache-2.0）

@@ -1,278 +1,222 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="OnePrint · ESP32-S3 print and scan bridge" width="100%" />
+<img src="docs/banner.svg" alt="OnePrint · ESP32-S3 Wireless Print Server (Brother HL-2260D Edition)" width="100%" />
 
-# OnePrint
+# OnePrint (Brother HL-2260D Custom Edition)
 
-**Give supported USB printers a place on your Wi-Fi: AirPrint, RAW 9100 and browser scanning on an ESP32-S3.**
+**A low-power LAN wireless print server on ESP32-S3-N16R8: AirPrint / Mopria, RAW TCP 9100, end-to-end web auto-duplex printing for Brother HL-2260D & compatible USB printers, and private P-256 signed wireless OTA.**
 
 [![Target](https://img.shields.io/badge/Target-ESP32--S3--N16R8-E7352C?style=for-the-badge&logo=espressif&logoColor=white)](sdkconfig.defaults)
-[![Status](https://img.shields.io/badge/Status-Development%20candidate-F59E0B?style=for-the-badge)](#current-status-and-known-issues)
+[![Firmware](https://img.shields.io/badge/Firmware-v0.4.57-0EA5E9?style=for-the-badge)](CMakeLists.txt)
 [![CI](https://img.shields.io/github/actions/workflow/status/labre3113/ESP32-S3-PrintServer/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/labre3113/ESP32-S3-PrintServer/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge)](LICENSE)
 
-[简体中文](README.md) · **English** · [Upstream](https://github.com/OnelongX/ESP32-S3-PrintServer) · [Official website](https://oneprint.cloud/)
+[简体中文](README.md) · **English** · [Upstream OnelongX/ESP32-S3-PrintServer](https://github.com/OnelongX/ESP32-S3-PrintServer)
 
-[Quick start](#quick-start) · [Compatibility](#supported-printers) · [Hardware](#hardware--controls) · [Troubleshooting](#troubleshooting) · [OTA](#firmware-updates-ota) · [Development](#development-and-testing)
+[Customizations](#customizations-over-upstream) · [Topology & Ports](#topology--ports) · [Quick Start](#quick-start) · [Auto-Duplex](#end-to-end-auto-duplex-printing) · [Signed OTA](#private-signed-ota--flashing) · [Hardware](#hardware--controls) · [Troubleshooting](#troubleshooting) · [Development](#development--testing)
 
 </div>
 
-> [!WARNING]
-> **Development candidate, not a customer-qualified release.** See [CMakeLists.txt](CMakeLists.txt) for the source version; this is not a release announcement or a statement about the firmware on your board. Full native/QEMU integration still has [known failures](#current-status-and-known-issues). Host tests, catalog matches and emulation do not establish physical printer compatibility. Use only on a trusted LAN.
+> [!NOTE]
+> This fork is customized from [OnelongX/ESP32-S3-PrintServer](https://github.com/OnelongX/ESP32-S3-PrintServer) and [ngxson/esp32-usb-to-airprint](https://github.com/ngxson/esp32-usb-to-airprint) (upstream baseline recorded in [UPSTREAM_REVISION](UPSTREAM_REVISION)) for daily **YD-ESP32-23 (`ESP32-S3-N16R8`) + Brother HL-2260D (`04f9:006d`, `brother-brlaser`)** print-only deployments. All protocols (HTTP / IPP / RAW) are plaintext — **use only on a trusted LAN** and never expose ports to the public internet.
 
-OnePrint prefers print conversion on the **ESP32-S3 itself**; built-in drivers do not need a PC, NAS, CUPS server or internet access. The workbench renders uploaded documents in your browser. Selected printers can also be reached over LAN TCP 9100; scanning is available only through supported scanner backends.
+## Customizations Over Upstream
 
-Based on [ngxson/esp32-usb-to-airprint](https://github.com/ngxson/esp32-usb-to-airprint); the upstream baseline is recorded in [UPSTREAM_REVISION](UPSTREAM_REVISION).
+Compared with upstream OnePrint, the current **`0.4.57`** firmware includes:
 
-## Features
+- **End-to-end automatic duplex printing (`brother-brlaser` / HL-2260D)**: Full support across the raster driver, IPP/mDNS negotiation, and browser workbench for long-edge and short-edge duplex printing, with automatic single-page fallback to simplex.
+- **Redesigned "Print List" (`打印列表`) view**: Upgraded from a narrow recent-jobs box to a full-width Print List featuring inline **Cancel Print**, live progress bars, **Clear History** (persisted in `localStorage`, auto-reset after reboot), simplified completion copy, and **`双面(长边)` / `双面(短边)`** duplex badges.
+- **Streamlined print-only UI**: Removed web scanning menus/routes, consumables cards, and redundant low-frequency cards; automatically hides desktop links already pinned in the sidebar (`>= 761px`); redesigned quick-print symmetric cards; consolidated secondary modules into a compact 2×2 grid.
+- **Private P-256 wireless OTA chain**: [src/ota_public_key.inc](src/ota_public_key.inc) is pinned to a dedicated P-256 public key (private key kept offline outside the repository); the standalone `/update` page hides the upstream `oneprint.cloud` card and keeps local `.espota` manual upload.
+- **Automated CI firmware artifacts**: [.github/workflows/ci.yml](.github/workflows/ci.yml) enables `workflow_dispatch` and publishes the `firmware-esp32s3-n16r8` hardware build (`usb_host_probe.bin`, `ota_data_initial.bin`, bootloader, partition table), while treating the stale upstream `capt-evidence.json` hash check as non-blocking.
 
-| Feature | What it does | Important boundary |
+## Core Capabilities
+
+| Capability | Purpose | Notes & Boundaries |
 | :--- | :--- | :--- |
-| **AirPrint / IPP** | Print from compatible system print services, including Apple devices and Android/Mopria clients | Requires a matching built-in encoder and compatible target; not every USB printer works |
-| **RAW TCP 9100** | Forward vendor-driver-generated bytes from a computer/app to USB | Requires USB Printer Class `7/1/1` or `7/1/2`; not a PDF converter or a bidirectional CAPT proxy |
-| **Web workbench** | Print PDFs/images; preview, crop, rotate and compose documents; keep local files | Simplified Chinese UI, Svelte + PDF.js; local library belongs to the current browser |
-| **Scanning** | Browser JPEG scans, grayscale, document whitening and multi-page PDF export | Supported Canon/Brother flatbeds or network HTTP eSCL; no ADF; Brother USB scanning is web-only |
-| **Independent destinations** | Choose USB or LAN TCP 9100 for printing, and USB or HTTP eSCL for scanning | The same USB device shares a job lock; separate backends can run concurrently |
-| **Diagnostics and updates** | Read-only USB event page; signed `.espota` updates; physically authorized bare `.bin` maintenance | Optional LAN token is not comprehensive administrator authentication |
+| **AirPrint / Mopria (IPP 631)** | Driverless wireless printing from iOS, iPadOS, macOS, and Android | Local raster encoding directly on ESP32-S3 without a PC, NAS, or CUPS; auto-duplex enabled for Brother HL-2260D |
+| **RAW TCP 9100** | High-speed passthrough for Windows / Linux vendor drivers | Direct passthrough for USB Printer Class `7/1/1` or `7/1/2`; disable SNMP status queries when configuring Windows TCP/IP ports |
+| **Streamlined Web Workbench** | Upload PDFs / images in a browser with preview, crop/rotate, ID layout | Svelte + PDF.js client-side rendering; simplex / long-edge / short-edge duplex options and full-width Print List |
+| **Read-Only USB Diagnostics** | `/usb-diagnostics.html` and `GET /api/usb-diagnostics` | Inspect the last 32 USB enumeration and job events without exposing Wi-Fi credentials or document contents |
+| **Private Signed OTA** | Upload `ESPSIGN1` `.espota` packages at `/update` | Accepts only packages signed by the matching P-256 key with a strictly higher version; auto-confirms in ~20s or rolls back after 180s |
+| **Virtual USB (USB/IP 3240)** | Optional USB-over-IP sharing for LAN computers | Exclusive mode while active (cannot run concurrently with AirPrint / RAW 9100); see [USB/IP guide](docs/usbip.zh-CN.md) |
 
-## Quick start
+## Topology & Ports
 
-### 1. Prepare and connect
-
-Use an **ESP32-S3-N16R8** board (16 MB Flash, 8 MB Octal PSRAM), a suitable supply, an OTG/data cable and a printer with a compatible driver. Check [compatibility](#supported-printers) before choosing hardware.
-
-- Connect your computer to the board's **COM/UART** port for initial flashing.
-- Connect the printer to the board's **native USB/OTG** port, not its UART port.
-- Provide USB **5 V VBUS according to your board's schematic**. Do not blindly bridge solder pads.
-- If no suitable firmware is installed, follow [Build and flash](#build-and-flash). Do not use a QEMU image on hardware.
-
-### 2. Join Wi-Fi
-
-1. On an unconfigured board, connect to **`OnePrint-Setup-XXXXXX`**, initial WPA2 password **`12345678`**. Keep the connection if your phone reports no internet.
-2. Open **`http://192.168.4.1/`**, select a **2.4 GHz** Wi-Fi network and submit its credentials. Failed connection attempts do not replace the saved working configuration.
-3. While the setup hotspot is active, use **`/manage`** to change its default password. If setup has already closed the hotspot, reopen it with BOOT as described below.
-4. Rejoin the same LAN as the bridge. Open the IP shown by setup, or **`http://oneprint.local/`** when `.local` resolution is available.
-
-Existing discovery names and hostnames survive upgrades; use the device's saved name/IP if it is not `oneprint.local`. To reopen setup while idle, hold **BOOT for at least 6 seconds and release** (wake a sleeping OLED first). The portal can restore DHCP without re-entering the saved Wi-Fi password. It also opens after about 30 seconds of failed Wi-Fi connection.
-
-### 3. Print or scan
-
-For a USB printer, power it on and plug it into the bridge?s USB Host port. The bridge automatically selects a built-in driver when the model and protocol match. The workbench?s **USB ????** card updates on plug/unplug and shows the detected model, print driver and independent scan support. No cloud account, authorization, serial cable or driver selection is needed for built-in USB support. A recognized device without a compatible encoder is shown as connected but unmatched, not ready.
-
-| Client | Start here |
-| :--- | :--- |
-| **iPhone / iPad / Mac** | System **Print** → select OnePrint (or the saved discovery name). It uses the configured **default AirPrint destination** |
-| **Browser** | Open **File Printing** (`/#/printer`), upload a PDF/image, choose a destination and submit; check the job's final state |
-| **Windows with vendor driver** | Add a Standard TCP/IP port using the bridge IP, **RAW / 9100**, SNMP status disabled; select the printer's actual driver |
-| **Scanner** | Open **Web Scan** (`/#/scanner`); start with flatbed, A4, 150 dpi. Supported Canon scanners also offer AirScan/eSCL; Brother USB scanners do not |
-
-**Optional CUPS fallback:** When the USB printer has no built-in match, an enrolled bridge automatically offers online conversion in the workbench if a reviewed CUPS driver matches. You approve sending the selected pages for that job. An operator can promote a paper-verified match to an existing local encoder via a signed rule. See the [CUPS deployment and validation notes](server/oneprint-control/README.md#optional-cups-job-conversion-and-promotion-to-local-configuration). AirPrint, RAW 9100 and scanning do not use this fallback.
-
-**A successful app print through port 9100 does not prove that the built-in AirPrint driver supports the printer.** RAW clients may supply their own model-specific encoding. HTTP/IPP acceptance also does not by itself mean paper was printed.
-
-**HP LaserJet 1020 prints from the workbench but Windows RAW 9100 produces blank pages.** The workbench Printer page shows the recommended Windows driver and port settings when USB `03f0:2b17` is attached. Check **Printer properties → Advanced → Driver** for the model-specific HP LaserJet 1020 driver instead of generic PCL or PostScript. Print a Windows test page on the existing RAW port; if it is still blank with the correct driver, check the port and bridge logs. Reloading the printer's cold-boot `.dl` firmware does not change the data Windows sends.
-
-## Supported printers
-
-**There is no verified “6,000 supported printers” claim.** The [2026-12-05 catalog audit](docs/printer-compatibility.md) examined **6,023 records**, of which **3,308 matched an existing encoder**. These are identity-matching statistics, not physically tested models, and the catalog is not embedded as 6,023 working drivers.
-
-| Family / model | Implemented path | Evidence and limitations |
-| :--- | :--- | :--- |
-| **Canon MG2550S** | BJL printing; flatbed web scan / eSCL | Real-hardware validation reported upstream; not certification of every MG2500 alias |
-| **Canon MG2580S / MG2500 aliases** | MG2500 profile; flatbed backend | MG2580S currently fails at scan `StartJob` on ESP32; model mapping is not acceptance |
-| **Other Canon PIXMA** | Selected BJL profiles and flatbed backends | Upstream/profile coverage only unless separately recorded; see families below |
-| **Canon G1010 / G1810** | Experimental `canon-g1010` profile, 300/600 dpi | Reference-stream tests only; G1810 physical output unverified ([notes](docs/canon-g1010-experimental.md)) |
-| **Brother MFC-7360 / 7360N** | HBP, monochrome simplex; flatbed web scan | MFC-7360 has limited historical physical evidence below; 7360N and full DPI/client matrix remain unverified ([print](docs/brother-mfc7360.md), [scan](docs/brother-web-scan.md)) |
-| **Brother MFC-7470D** | BR-Script3 / PostScript, monochrome simplex; flatbed web scan | Selected host/emulator checks, not physical print/scan acceptance |
-| **Brother brlaser family** | 101 monochrome HBP/PCL/PJL models from the Owl-Maintain brlaser table; 600 dpi simplex | Model matching and fixtures match upstream; physical output per model unverified ([notes](docs/brother-brlaser.md)) |
-| **Brother HL-720/730** | Ghostscript `gdevhl7x`-style HBP/GDI stream; 300/600 dpi, A4/Letter simplex | Synthetic stream decoded to pixels; physical output unverified ([notes](docs/brother-brlaser.md)) |
-| **Older Brother PCL models** | Gutenprint model=2/3/6 fallbacks to generic PCL2/PCL3/PCL6 when no command-set driver matches | Experimental fallback profiles; HL-720/730 use the separate experimental `brother-hl7x0` profile ([notes](docs/brother-brlaser.md)) |
-| **Brother color PCL lasers** | Gutenprint 5.3.6 color models: HL-2400CeN, HL-2600CN, HL-3400CN, HL-3450CN, HL-4040CN via `generic-pcl-color` | RGB color path; synthetic 300/600 dpi checks only ([notes](docs/brother-brlaser.md)) |
-| **Canon CAPT LBP series** | Separate bidirectional USB CAPT v2/v3 drivers | Synthetic protocol/regression coverage; physical acceptance pending ([validation](docs/capt-validation.md)) |
-| **HP host-based lasers** | ZjStream / ZjStream Pro / XQX encoders | Model-specific and experimental; cold-boot file admission is restricted to 1018/1020 ([HP firmware](#hp-cold-boot-firmware)) |
-| **Standard-protocol / thermal printers** | PCL5e, PCL-XL, PostScript L2, PCLm, IPP/PWG, Brother HBP, ESC/P-R, SPL2, ESC/POS, TSPL, ZPL II | Protocol/profile matching is not per-model physical validation ([audit](docs/printer-compatibility.md)) |
-| **Samsung / Xerox / Dell QPDL v3** | 600 dpi monochrome QPDL v3: 19 Samsung models, Xerox Phaser 3140/3155, Dell B1160/B1163/B1165 | Matcher and fixture coverage only; physical printing and per-model margins unverified ([notes](docs/qpdl-v3-family.md)) |
-| **SPLC / SPL-C color lasers** | No native color SPLC encoder; the existing IPP-over-USB path can use URF/PWG when interface 7/1/4 is present | Not a color-driver claim; a printer without IPP-over-USB remains unmatched ([notes](docs/splc-color.md)) |
-
-<details>
-<summary>Canon profile families and CAPT driver IDs</summary>
-
-- Canon BJL flatbed families: MG2400, MG2500, MG2900, MG3000, E460, E470, E3100, TS3100, MP230/250/270/280/490/493/495 and MX340/350/360/410/420 (glass only).
-- Print-only profiles include P200 and iP2700/iP2800 families. A family name does not guarantee every regional model.
-- CAPT profiles: `canon-capt` (LBP2900), `canon-capt-lbp3000` (LBP3000), `canon-capt-v3` (LBP3010/3018/3100), `canon-capt-lbp6000` (LBP6000/6018). A one-way RAW bridge cannot replace their built-in bidirectional protocol handling.
-- USB direct mode handles **one attached printer at a time**. Exact VID:PID, IEEE 1284 identity/command fields and supported interfaces guide driver selection; an enumerated device can still have no usable encoder.
-
-</details>
-
-## USB print and scan queue
-
-In normal mode, USB RAW, IPP and web/eSCL scans share a bounded FIFO (three waiters, up to 90 seconds). Waiting requests must retain their client connections; this is not durable or multi-document spooling. Only one unfinished IPP job and one submitted scan request are accepted. USB/IP vendor-driver requests use exclusive USB ownership instead of this job queue.
-
-## Experimental virtual USB (USB/IP)
-
-Normal hardware firmware starts USB/IP on TCP 3240 by default. Use Device settings in the workbench to disable automatic sharing. The choice persists across reboots. The dedicated USB/IP build disables cloud CUPS fallback. USB/IP traffic is unencrypted. Use a trusted LAN, configure the access allowlist, and keep this port off the Internet. See [the USB/IP guide](docs/usbip.zh-CN.md) for client commands and validation limits.
-
-## Workbench and network destinations
-
-- **Default printer** (`/#/printer`): switch USB / LAN TCP 9100 without rebooting. AirPrint uses this default. Select an encoder that matches the target's real language, such as `generic-pcl5e` or `generic-ps`; an open port is not sufficient.
-- **Workbench printers**: retain one supported USB destination and up to **four RAW network destinations**, then select per file print. The workbench accepts one IPP job at a time. Extra queues are not separately advertised through DNS-SD and do not forward IPP-only targets. The bridge's incoming port 9100 still goes directly to USB.
-- **Scanner** (`/#/scanner`): independently select USB / network **HTTP eSCL**. HTTPS and ADF are not supported. Network scanning does not add a USB scanner driver.
-- **Device settings** (`/#/settings`): discovery name, hostname, DHCP/static IPv4 and print/scan allowlist. Network changes reboot the bridge; in normal mode, allowlist changes affect new requests without rebooting. In USB/IP mode the LAN allowlist is read-only; use the setup hotspot to change it.
-- Allowlisting is off by default, with up to **12 IPv4/IPv6/MAC rules** and separate print/scan permissions. MAC rules require on-link ARP/NDP resolution, do not reliably identify routed clients and can be spoofed. They are not authentication. Use the setup portal's `/access` page for recovery.
-
-## HP cold-boot firmware
-
-OnePrint can cache a user-provided `.dl` and send it to the exact USB printer after power loss. **This is printer RAM firmware, not ESP32 OTA firmware.** OnePrint does not download it from the Internet or bundle it in firmware.
-
-1. In **Printer → Cold-start firmware slot**, the attached model is selected automatically. With USB disconnected, select the exact model yourself.
-2. Upload a file you have permission to use. Only reviewed **HP LaserJet 1018 (`03f0:4117`) and 1020 (`03f0:2b17`)** files are admitted, by USB identity, length and SHA-256. P1007/P1008 and other unreviewed cold-start firmware remain blocked. The hash is not an HP signature.
-3. Subsequent cold starts use the cache without Internet access. Optional online matching is off by default. Get the enrollment code from the workbench and have an administrator grant the exact HP 1018/1020 USB model; the device only downloads signed, reviewed files and never replaces the local cache without validation. USB print jobs wait for firmware evidence. **Sent, unconfirmed** means printing has not been released; even confirmed firmware does not prove paper output.
-4. Replacements are verified in a second bank before activation, within the existing `prn_fw` partition. Only one file is active at a time. Devices without a suitable partition show why uploading is unavailable.
-
-See [use and migration](docs/hp-coldboot-safety.md) and the [current validation record](docs/hp-coldboot-optimization-validation.md). Physical cold-start and complete print acceptance are still pending. The [online matching API](server/oneprint-api/README.md) is separate from the signed ESP32 OTA API; the device update page only offers an explicit, newer signed package. This service needs OnePrint to own the USB printer; it does not run in exclusive USB/IP mode.
-
-## Hardware & controls
-
-| Connection | Purpose |
-| :--- | :--- |
-| **COM / UART** | Computer flashing and 115200-baud serial logs |
-| **Native USB / OTG** | Printer connection; supply VBUS per board schematic |
-| **GPIO48 WS2812** | Status RGB LED, separate from the red power LED |
-| **Optional SSD1315 OLED** | `VCC → 3V3`, `GND → GND`, `SCL → GPIO41`, `SDA → GPIO42`; connect before boot |
-| **Optional buttons** | `GPIO4 ↔ GND` mirrors BOOT; `GPIO5 ↔ GND` is the `on_user_button()` hook |
-
-| BOOT / GPIO4 gesture | Action |
-| :--- | :--- |
-| Single press with OLED asleep | Wake display only |
-| Single press while idle, display awake/absent | Start scan |
-| Double press while idle | Print built-in test page |
-| Hold about 2 s during a job | Cancel |
-| Hold 3–5 s while idle, then release | Arm bare `.bin` OTA for 2 minutes; read the one-time code over UART |
-| Hold ≥ 6 s while idle, then release | Reboot into setup hotspot |
-
-LED: **blue blinking** = connecting; **blue solid** = setup; **yellow** = online without a supported USB printer; **green** = USB ready, blinking while printing; **cyan blinking** = scanning; **purple slow** = bare OTA armed, fast = updating/validating (**keep power on**); **red blinking** = recent failure; **white flash** = identify request. Yellow is USB status, not proof that a network destination is unavailable.
-
-<details>
-<summary>Hardware photos and workbench screenshots</summary>
-
-<p align="center">
-  <img src="docs/IMG_3577.jpeg" alt="OnePrint board and enclosure connected to printer" width="76%" />
-  <img src="docs/amazon.png" alt="Dual-port ESP32-S3 board example" width="42%" />
-  <img src="docs/IMG_3538.jpeg" alt="COM UART port connection" width="42%" />
-  <img src="docs/IMG_3568.jpeg" alt="SSD1315 OLED wiring and status" width="76%" />
-</p>
-
-| Home | File printing |
-| :---: | :---: |
-| ![Home](docs/screenshot-workbench.png) | ![Printer](docs/screenshot-printer.png) |
-| **Web scan** | **Local files** |
-| ![Scan](docs/screenshot-scanned.png) | ![Files](docs/screenshot-files.png) |
-| **Document composer** | **USB diagnostics** |
-| ![Composer](docs/screenshot-process.png) | ![Diagnostics](docs/screenshot-usb-diag.png) |
-
-</details>
-
-## Firmware updates (OTA)
-
-**Use an image for your actual board/profile and review its validation status.** A OnePrint filename, source version or successful build does not make a candidate customer-ready.
-
-| Package | Use |
-| :--- | :--- |
-| **Signed `.espota`** | Open `/update`; accepts a higher `MAJOR.MINOR.PATCH` signed by a key trusted by the installed firmware. No BOOT/UART authorization needed |
-| **Unsigned application `.bin`** | Physical maintenance: idle BOOT 3–5 s, UART one-time code (120 s, 5 tries), then upload at `/update` |
-| **Manual OTA `.zip`** | Extract first; upload only the application `.bin`, not the ZIP |
-| **Merged flash / QEMU image** | **Never upload through OTA. Never flash QEMU builds onto real boards** |
-
-The application build name remains `build/usb_host_probe.bin`. Distribution naming uses `OnePrint-esp32s3-n16r8-<version>-ota-unsigned.bin` / `-ota-manual.zip`; these are naming conventions, not download or release promises. Renaming does not change signing trust, image identifiers or saved settings.
-
-For a valid signed package, an alternative to the browser is:
-
-```powershell
-python tools/signed_ota.py oneprint.local next.espota
-# If LAN_TOKEN is configured, supply it with the tool's --token option.
+```text
+           LAN Router (2.4 GHz Wi-Fi / static DHCP lease recommended)
+                                 │
+                                 │ Wi-Fi 2.4 GHz
+                    ┌────────────▼────────────┐
+                    │   ESP32-S3-N16R8 Board  │
+                    │ OnePrint Custom 0.4.57  │
+                    │ Web:80 · IPP:631 · 9100 │
+                    └────────────┬────────────┘
+                                 │ Native USB-OTG Cable
+                    ┌────────────▼────────────┐
+                    │    Brother HL-2260D     │
+                    │   USB ID: 04f9:006d     │
+                    │ Driver: brother-brlaser │
+                    └─────────────────────────┘
 ```
 
-HTTP `202` means accepted, not final boot success. Verify `/update/status` reports the expected version, changed slot and `valid`. Health confirmation requires about 20 seconds of stable services; failure to confirm within 180 seconds triggers rollback. OTA retains NVS. Signed packages require the matching maintainer key; `tools/sign_ota.ps1` depends on the original Windows CNG key-container environment, not merely a clone of this repository.
+| Endpoint / Port | Path or Protocol | Purpose |
+| :--- | :--- | :--- |
+| **Web Workbench** | `http://<device-ip>/` or `http://oneprint.local/` | Home, File Print (`/#/printer`), Local Files, Document Tools, Device Settings |
+| **Wireless OTA** | `http://<device-ip>/update` | Manual upload for signed `.espota` firmware packages |
+| **OTA Status** | `http://<device-ip>/update/status` | Reports active version, slot (`ota_0` / `ota_1`), `valid`, and lock state |
+| **USB Diagnostics** | `http://<device-ip>/usb-diagnostics.html` | Read-only USB enumeration, matched driver, and recent event log |
+| **AirPrint / IPP** | TCP `631` (`/ipp/print`) | Driverless printing and duplex capability negotiation |
+| **Windows RAW** | TCP `9100` | Vendor-driver TCP/IP RAW passthrough |
+| **USB/IP** | TCP `3240` | Optional virtual USB passthrough |
+
+## Quick Start
+
+### 1. Hardware & Safe Wiring
+
+Use an **ESP32-S3-N16R8** board (16 MB Flash, 8 MB Octal PSRAM, e.g. YD-ESP32-23), a reliable 5 V supply, an OTG data cable, and a compatible USB printer.
+
+- **COM / UART port**: Initial wired flashing and 115200 baud serial logs only.
+- **Native USB / OTG port**: Connect the printer (not the UART port) and supply 5 V VBUS per your board schematic.
+
+> [!CAUTION]
+> **USB-OTG 5 V Safety Warning**: If your board's rear `USB-OTG` VBUS pad is bridged to power the USB port, **always unplug the printer cable from the USB port before connecting the `COM` port to a PC** for wired flashing or serial debugging, to prevent dual-5 V backfeed damage.
+
+### 2. Wi-Fi Hotspot Provisioning
+
+1. Power on an unconfigured board and join **`OnePrint-Setup-XXXXXX`** (initial WPA2 password **`12345678`**). Keep the connection if your phone reports no internet.
+2. Open **`http://192.168.4.1/`**, select a **2.4 GHz** Wi-Fi network, and submit its password. Credentials are saved only after obtaining an IPv4 address.
+3. While the setup hotspot is active, open **`/manage`** to change the default hotspot password.
+4. Reconnect to your LAN, assign a static DHCP lease on your router if desired, and open `http://<device-ip>/` or `http://oneprint.local/`.
+
+> While idle, hold **BOOT for at least 6 seconds and release** to reopen the provisioning portal (or recover DHCP without re-entering Wi-Fi credentials). Failed Wi-Fi connections also reopen the portal automatically after ~30 seconds.
+
+### 3. Printing From Clients
+
+| Client | Steps |
+| :--- | :--- |
+| **iOS / iPadOS / macOS** | Choose OnePrint (or your custom discovery name) in the system Print sheet; enable Double-Sided as needed |
+| **Android (Mopria)** | Discovered automatically via LAN IPP / Mopria print service |
+| **Web Workbench** | Open Quick Print or `/#/printer`, drop a PDF or image, select Simplex / Long-Edge Duplex / Short-Edge Duplex, and submit |
+| **Windows Vendor Driver** | Add a Standard TCP/IP Port → enter device IP → choose **RAW** on port **`9100`** → **uncheck "SNMP Status Enabled"** → select the official Brother HL-2260D driver |
+
+## End-to-End Auto-Duplex Printing
+
+Brother HL-2260D (`Owl-Maintain/brlaser` HBP protocol) requires `cupsBackSide: Rotated` (Apple URF `DM3` / PWG `rotated`) paired with PCL duplex command `\033&l2S` (`\033&l0S` for simplex):
+
+| Layer | Key Files | Implementation |
+| :--- | :--- | :--- |
+| **Raster & Driver** | `components/airprint/printer_driver.c`, `raster.c`, `components/printers/brother_7360.c` | Enables `.duplex = true` and PCL `\033&l2S`; advertises URF `DM3` / PWG `rotated` and parses `Duplex` / `Tumble` raster headers |
+| **IPP & mDNS** | `components/airprint/airprint.c`, `src/airprint_esp.c` | Advertises `Duplex=T`, `sides-supported`, and `pwg-raster-document-sheet-back=rotated`; handles two-step `IPP_OP_SEND_DOCUMENT` `sides` parsing and exposes duplex status via `Get-Job-Attributes`, `/api/state`, and `/events` |
+| **Web Workbench** | `web/src/components/PrintDialog.svelte`, `web/src/lib/print.ts`, `web/src/views/PrinterView.svelte` | Simplex / long-edge / short-edge selector; automatic 180° back-side pre-rotation for long-edge duplex; automatic blank back page padding for odd-page multi-copy jobs; **automatic fallback to simplex for 1-page jobs** |
+
+## Private Signed OTA & Flashing
+
+### Wireless Signed OTA (Recommended)
+
+The device verifies `.espota` packages against the 65-byte uncompressed P-256 public key in [src/ota_public_key.inc](src/ota_public_key.inc), and `ota_signed_header()` requires the new `PROJECT_VER` to be **strictly greater** than the running version.
+
+1. **Bump version & trigger CI**: Increment `PROJECT_VER` in [CMakeLists.txt](CMakeLists.txt) (e.g. `0.4.57` → `0.4.58`), push to `main`, and run CI:
+   ```bash
+   git push origin main
+   gh workflow run ci.yml --repo labre3113/ESP32-S3-PrintServer --ref main
+   ```
+2. **Download hardware binary**: Retrieve `usb_host_probe.bin` from the `firmware-esp32s3-n16r8` GitHub Actions artifact (store under git-ignored `dist-bin/<version>/`).
+3. **Sign offline & verify**: Wrap `usb_host_probe.bin` into an `ESPSIGN1` `.espota` package with your offline P-256 private key, then verify against the repository public key:
+   ```bash
+   python tools/verify_ota.py dist-bin/0.4.58/oneprint-0.4.58.espota src/ota_public_key.inc
+   ```
+4. **Upload & confirm**: Upload the `.espota` file at `http://<device-ip>/update` (or via `python tools/signed_ota.py <device-ip> <pkg.espota>`). The device reboots and confirms health within ~20 seconds (auto-rollback after 180s) while preserving NVS/Wi-Fi settings. Verify via:
+   ```bash
+   curl http://<device-ip>/update/status
+   ```
+
+> [!WARNING]
+> **Never** upload `build-qemu/` emulation binaries or full merged `0x0` flash images to `/update`, and **never** flash QEMU images onto physical hardware.
+
+### Emergency Wired Flash (Preserving NVS / Wi-Fi)
+
+Use only when wireless OTA is unavailable. **Unplug the USB printer cable first**, then flash only `0xf000` and `0x20000` (leaving `0x9000` NVS untouched):
+
+```powershell
+python -m esptool --chip esp32s3 --port COM4 --baud 460800 write-flash `
+  --flash-mode dio --flash-freq 80m --flash-size 16MB `
+  0xf000 dist-bin\0.4.57\ota_data_initial.bin `
+  0x20000 dist-bin\0.4.57\usb_host_probe.bin
+```
+
+## Hardware & Controls
+
+| Interface / Peripheral | Purpose |
+| :--- | :--- |
+| **COM / UART** | Wired flashing and 115200 baud serial logs |
+| **Native USB / OTG** | Printer connection (5 V VBUS per board schematic) |
+| **GPIO48 WS2812** | RGB status LED (separate from power LED) |
+| **Optional SSD1315 OLED** | `VCC → 3V3`, `GND → GND`, `SCL → GPIO41`, `SDA → GPIO42` (wire before power-on) |
+| **Optional Buttons** | `GPIO4 ↔ GND` mirrors BOOT; `GPIO5 ↔ GND` triggers `on_user_button()` |
+
+| BOOT / GPIO4 Gesture | Current Behavior (`0.4.57`) |
+| :--- | :--- |
+| Short press (OLED sleeping) | Wake screen only |
+| Double press while idle | Print built-in test page |
+| Hold ~2 s during an active job | Cancel current job |
+| Hold 3–5 s while idle, then release | Unlock unsigned `.bin` OTA for 120 s (one-time code printed on serial) |
+| Hold ≥ 6 s while idle, then release | Reboot into Wi-Fi setup hotspot |
+
+Status LED reference: see [docs/status-led.md](docs/status-led.md).
 
 ## Troubleshooting
 
-| Symptom | Check first |
+| Symptom | First Checks |
 | :--- | :--- |
-| **Cannot open the web page** | Same LAN, saved IP/name, router client list and guest isolation; try IP if `.local` fails. Use BOOT setup to restore DHCP if a static address is wrong |
-| **“Printer no longer available”** | First check bridge reachability and USB diagnostics; then matched driver, job state and client discovery. Do not assume a Wi-Fi-only cause |
-| **USB detected, no built-in driver** | Enumeration is not encoder support. Record model, VID:PID, claimed interface and driver. Do not force a random Canon/HP profile |
-| **9100 app works, AirPrint does not** | The app may provide its own encoder. Check the bridge's driver; one-way 9100 is not a substitute for CAPT bidirectional exchange |
-| **Only part of a page prints** | Check final job error, USB power/data path, model/encoder and resolution. Capture diagnostic stage/endpoint before rebooting; send the non-content metadata, not private documents |
-| **MG2580S scan stays at 0 lines / `StartJob`** | Known initialization failure. Keep both devices powered, reconnect only the printer USB data cable, wait for recognition and retry; this is recovery, not a compatibility fix |
-| **HP says “cached” but does not print** | Check current model binding, whether the current attachment still needs firmware, and separate USB delivery status; cached/history alone proves no print success |
+| **Cannot open Web UI** | Verify same LAN / no guest isolation; try static IP if `.local` fails; hold BOOT ≥ 6 s to reopen portal and restore DHCP |
+| **"Printer is no longer available" on iOS/macOS** | Check `/usb-diagnostics.html` for USB enumeration and driver match, then inspect job final state and mDNS visibility |
+| **Windows RAW 9100 stalls or misprints** | Verify TCP/IP port uses **RAW 9100** with **SNMP Status disabled** and the official model-specific vendor driver |
+| **Duplex back side upside down** | Brother HL-2260D expects `rotated` (URF `DM3`); ensure the client is not applying extra manual flipping |
+| **OTA upload does not switch version** | Confirm `PROJECT_VER` is strictly higher than the running version and signed with the key matching `src/ota_public_key.inc`; check `/update/status` |
 
-Open **`/usb-diagnostics.html`** (API: `GET /api/usb-diagnostics`) for the last **32** USB events and failure stage/endpoint. It is read-only and excludes device serial numbers, Wi-Fi credentials and document content. It does not expose raw serial logs or reboot/flash controls.
+## Security & Maintenance Rules
 
-## Current status and known issues
+- **Never commit secrets or local dumps**: Keep private OTA keys (`.pem`), `.env`, `src/local_config.h`, full flash dumps, and `dist-bin/` outside Git.
+- **Trusted LAN only**: Do not forward ports `80`, `631`, `9100`, or `3240` to the public internet; change the default hotspot password at `/manage`.
+- **When syncing upstream**: Preserve [src/ota_public_key.inc](src/ota_public_key.inc), the monotonically increasing `PROJECT_VER` in [CMakeLists.txt](CMakeLists.txt), and the HL-2260D duplex / UI customizations.
 
-- **Historical physical evidence, not current-candidate acceptance:** MFC-7360 A4/150 dpi streaming scan on `0.3.18-brother-tail`; one iPhone AirPrint page on `0.3.19-zh-ui`; signed OTA and boot confirmation on `0.3.20-workbench` (no repeat print/scan during that update). The 300/600 dpi scan matrix, Windows 9100 output and earlier intermittent “printer no longer available” report remain open.
-- **Physical acceptance pending:** MFC-7470D, MFC-7360N, G1810, CAPT models, HP cold-boot delivery and LAN printer output. MG2580S has the scan initialization failure described above.
-- **Full native integration is not clean:** IPP Everywhere JPEG failure, URF/PWG output differences, scanner unread-byte violations and a UBSAN null-argument diagnostic at `components/airprint/ipp.c:189` remain recorded.
-- **General QEMU acceptance remains open:** 600 dpi IPP failure/stall and 300 dpi scan memory failures have been observed; consult the dated run records rather than combining results from different images. QEMU does not validate physical USB OTG or printer RAM-firmware delivery.
-
-The [HP cold-boot optimization validation](docs/hp-coldboot-optimization-validation.md), [historical HP validation](docs/hp-coldboot-validation.md), [CAPT validation](docs/capt-validation.md) and [engineering record](AGENTS.md) separate focused passes, general failures and physical evidence. A green subset or main-branch CI badge does not override these limitations.
-
-## Security and privacy
-
-- **Trusted LAN only.** Do not port-forward IPP, 9100, HTTP, scanning, diagnostics or OTA. HTTP/RAW traffic is not encrypted.
-- Optional LAN administrator protection is initially off for compatibility. Once enabled it guards network, allowlist, cloud support, target/queue mutations, printer firmware writes and USB diagnostics. First setup or recovery requires explicit physical setup mode with a previously changed hotspot password; use `/admin` to verify that password and choose an independent 16–63 printable ASCII password (prefer a randomly generated password). Automatic Wi-Fi failure recovery cannot reset the administrator credential. Normal workbench login and password changes require no button press. Print, scan, public queue selection and signed/physical OTA retain their independent authorization rules. LAN HTTP is not encrypted: use only on a trusted network. Never expose it directly to the Internet. IP/MAC allowlisting is not identity authentication. USB/IP virtual-printer mode does not start cloud support; cloud conversion requires the local printer.
-- OTA signatures authenticate a package's publisher, not the uploading client. Change the default setup-hotspot password while the hotspot is active.
-- Wi-Fi settings are stored in NVS; Flash encryption is not enabled by default. Do not share full-flash backups, `.env` or generated `src/local_config.h`.
-- Setup mode does not expose normal printing, scanning or OTA services. Browser libraries are local to that browser; avoid sharing document/scan content in bug reports.
-
-## Development and testing
-
-### Build and flash
-
-Activate an ESP-IDF environment. From the repository root, the Windows build command is:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-n16r8.ps1
-```
-
-The build generates configuration from `.env.example` / local `.env` and bundles the web assets. Wi-Fi fields can stay blank for browser provisioning; `RAW9100=0` disables RAW, `LAN_TOKEN` is optional, and `MODE=dev` simulates devices rather than producing real output. See [.env.example](.env.example) and [platformio.ini](platformio.ini).
-
-The real-board application is `build/usb_host_probe.bin`; flashing offsets are in `build/flash_args`. Use them with your activated ESP-IDF tools or the configured PlatformIO upload flow. **A full merged image written from `0x0` can overwrite NVS**; for configured boards prefer OTA, or explicitly preserve NVS in a segmented flash. Build scripts do not by themselves qualify an image for customers.
-
-### Host and web checks
-
-Use a POSIX environment with native build dependencies for the host suite. Run commands from the repository root; the emulator runs in its own terminal:
+## Development & Testing
 
 ```bash
+# Web workbench type-check, unit tests, and production bundle
+cd web && npm ci && npm run check && npm test && npm run build
+
+# Native POSIX host simulator & C test suite (ASan + UBSan)
 make -C host
-(cd host && mkdir -p out && ./airprint_host)  # local mock service at http://localhost:8631/
+SKIP_FIRMWARE_BUILD=1 bash tools/run_tests.sh
 ```
-
-In a second terminal, again from the root:
-
-```bash
-(cd web && npm ci && npm run dev)
-# Or check the web source without starting the dev server:
-(cd web && npm run test && npm run check && npm run build)
-# Full host/protocol/browser regression (requires the optional test dependencies):
-GUTENPRINT=1 AIRPRINT=1 WEB=1 tools/run_tests.sh
-```
-
-### QEMU
 
 ```powershell
+# Hardware & QEMU ESP-IDF builds (CI uses espressif/idf:v6.1.1)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-n16r8.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-n16r8.ps1 -Qemu
-python tools/qemu_bridge_smoke.py <path-to-qemu-system-xtensa> --check-timeout
 ```
 
-Real-board builds belong in **`build/`**; emulator profiles belong in **`build-qemu*/`**. Do not interchange them. Optional `-Provisioning`, `-Brother` and `-Brother7470D` profiles and further test procedures are documented in [AGENTS.md](AGENTS.md). These commands describe how to run checks, not a claim that the current full suite passes.
+<details>
+<summary>Upstream compatibility & engineering documentation index</summary>
 
-## Contributing and reference
+- Brother `brlaser` driver notes: [docs/brother-brlaser.md](docs/brother-brlaser.md)
+- Printer compatibility audit: [docs/printer-compatibility.md](docs/printer-compatibility.md)
+- Flashing & partitions: [docs/flashing.md](docs/flashing.md)
+- Virtual USB (USB/IP): [docs/usbip.zh-CN.md](docs/usbip.zh-CN.md)
+- HP cold-boot RAM firmware: [docs/hp-coldboot-safety.md](docs/hp-coldboot-safety.md)
+- Engineering log & regression procedures: [AGENTS.md](AGENTS.md)
 
-Printer profiles and shared encoders live in [components/printers](components/printers), registered in `printers.c`; native fixtures live in [host](host), platform adapters in [src](src), and the workbench in [web](web). Add regression tests and clearly label catalog, synthetic, independent-reference, emulator and **physical** evidence. New protocols need actual encoders and transport handling, not just a model name or PPD entry.
+</details>
 
-Start with the [compatibility audit](docs/printer-compatibility.md), model-specific guides above and [AGENTS.md](AGENTS.md). Do not commit secrets, vendor firmware payloads or private print/scan samples.
+## Planned Cleanup (`0.4.58` Candidates)
 
-## License and acknowledgements
+- Disable default background `oneprint.cloud` polling in `src/cloud_control.c` (outside QEMU tests) and remove `<CloudSupport />` from Settings.
+- Update single-press BOOT handling in `src/main.c` (`on_press()`) so print-only boards do not flash a scan error LED.
+- Refine `PrintDialog.svelte` capability locking (`activeQueue`), empty-consumables footer separator, and odd-page multi-copy duplex hints.
+- Remove remaining scan/consumables fallback strings in `workbench.ts`, `scan_service.h`, and `airprint.c`, plus fix subtitle spacing in `PrinterView.svelte`.
 
-[MIT License](LICENSE). Protocol research references [Gutenprint](https://gimp-print.sourceforge.io/) and [SANE](http://www.sane-project.org/); embedded JPEG DCT is adapted from Independent JPEG Group's `jfdctint.c`. The workbench uses [Svelte](https://svelte.dev/) (MIT) and [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0). Third-party printer RAM firmware has separate usage rights and is not included.
+## License & Acknowledgements
+
+Released under the [MIT License](LICENSE). Built on [OnelongX/ESP32-S3-PrintServer](https://github.com/OnelongX/ESP32-S3-PrintServer) and [ngxson/esp32-usb-to-airprint](https://github.com/ngxson/esp32-usb-to-airprint), with protocol references from [Owl-Maintain/brlaser](https://github.com/Owl-Maintain/brlaser), [Gutenprint](https://gimp-print.sourceforge.io/), and the Independent JPEG Group; frontend powered by [Svelte](https://svelte.dev/) and [PDF.js](https://mozilla.github.io/pdf.js/).
