@@ -79,28 +79,30 @@
 </script>
 
 {#if data || issue}
-  <section class="card card-pad queues">
-    <div class="row wrap">
+  <section class="card queues">
+    <div class="row wrap head">
       <h2 class="grow">工作台打印机</h2>
       {#if data}
-        <button class="btn" onclick={() => edit()} disabled={busy || networks.length >= data.maxNetwork}>添加网络打印机</button>
-        <button class="btn" onclick={() => { issue = ''; void load().catch((e) => issue = displayError(e, '刷新失败')); }} disabled={busy}>刷新</button>
+        <div class="row actions">
+          <button class="btn btn-sm" onclick={() => edit()} disabled={busy || networks.length >= data.maxNetwork}>添加</button>
+          <button class="btn btn-sm" onclick={() => { issue = ''; void load().catch((e) => issue = displayError(e, '刷新失败')); }} disabled={busy}>刷新</button>
+        </div>
       {/if}
     </div>
-    <p class="small muted">可同时保留一台 USB 和最多 {data?.maxNetwork ?? 4} 台网络打印机。在打印窗口选择目标；不影响下方的 AirPrint 默认打印机，也不改变原有的 USB 9100 入口。</p>
+    <p class="small muted">可保存 1 台 USB 与最多 {data?.maxNetwork ?? 4} 台网络打印机。</p>
     {#each data?.queues ?? [] as q (q.id)}
-      <div class="row wrap queue">
+      <div class="row wrap queue small">
         <div class="grow">
           <b>{q.name}</b>
-          <div class="small muted">{q.mode === 'usb' ? 'USB 直连' : `${q.host}:${q.port} · ${driverLabel(q.driver)}`}</div>
+          <div class="muted">{q.mode === 'usb' ? 'USB 直连' : `${q.host}:${q.port} · ${driverLabel(q.driver)}`}</div>
         </div>
         {#if q.mode === 'net'}
-          <button class="btn" onclick={() => edit(q)} disabled={busy}>编辑</button>
-          <button class="btn" onclick={() => remove(q)} disabled={busy}>移除</button>
+          <button class="btn btn-sm" onclick={() => edit(q)} disabled={busy}>编辑</button>
+          <button class="btn btn-sm" onclick={() => remove(q)} disabled={busy}>移除</button>
         {/if}
       </div>
     {/each}
-    {#if data && data.queues.length === 0}<p class="muted">未连接支持的 USB 打印机，也未添加网络打印机。</p>{/if}
+    {#if data && data.queues.length === 0}<p class="muted small">暂无已连接的打印机。</p>{/if}
     {#if editing !== null && data}
       <form class="queue-form" onsubmit={save}>
         <label class="field">名称<input class="input" required maxlength="63" bind:value={name} disabled={busy} /></label>
@@ -122,9 +124,12 @@
 {/if}
 
 <style>
-  .queues, .queue-form { display: grid; gap: 12px; }
-  .queue { padding-top: 12px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-  .queue-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .queue-form .row { grid-column: 1 / -1; }
-  @media (max-width: 640px) { .queue-form { grid-template-columns: 1fr; } }
+  .queues { padding: 14px; display: grid; gap: 8px; }
+  .head { gap: 6px; }
+  .actions { gap: 6px; }
+  h2 { margin: 0; font-size: 0.94rem; }
+  p { margin: 0; }
+  .btn-sm { min-height: 28px; padding: 0 9px; font-size: 0.8rem; }
+  .queue { padding-top: 8px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+  .queue-form { display: grid; gap: 10px; grid-template-columns: 1fr; padding-top: 6px; }
 </style>

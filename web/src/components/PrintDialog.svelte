@@ -86,7 +86,9 @@
   const activeQueue = $derived(
     queue ?? (device.target?.mode === 'net' ? undefined : queues?.queues.find((q) => q.mode === 'usb')),
   );
-  const duplexSupported = $derived(!cups && !!activeQueue?.duplex);
+  const duplexSupported = $derived(
+    !cups && (activeQueue ? !!activeQueue.duplex : device.target?.mode === 'net' && device.target.driver === 'brother-brlaser'),
+  );
   onMount(() => {
     const request = new AbortController();
     fetchPrintQueues(request.signal).then((value) => {
@@ -150,6 +152,7 @@
 
   const count = $derived(src?.pages.length ?? file.pages ?? 1);
   const selected = $derived(parseRanges(range, count));
+  const totalPages = $derived((selected?.length ?? 0) * copies);
   const p = $derived(device.printer);
   const blocker = $derived.by(() => {
     if (!device.online) return '无法连接打印桥。';
@@ -223,7 +226,7 @@
     const destination = queueId;
     cupsSending = cups;
     const selectedQueue = queue;
-    const activeSides: Sides = duplexSupported ? sides : 'one-sided';
+    const activeSides: Sides = duplexSupported && totalPages > 1 ? sides : 'one-sided';
     const o: PrintOptions = { paper, fit, orientation, pages: selected, copies, gray, dpi, sides: activeSides };
     abort = new AbortController();
     const signal = abort.signal;
@@ -373,13 +376,13 @@
         </div>
       {/if}
       <fieldset disabled={phase !== 'setup'}>
-        {#if queues?.queues.length}
+        {#if queues?.queues.some((q) => q.mode === 'net')}
           <label class="field">
             <span class="label">目标打印机</span>
             <select class="input" bind:value={queueId}>
               <option value={0}>默认打印机{p?.name ? ` · ${p.name}` : ''}</option>
               {#each queues.queues as q (q.id)}
-                <option value={q.id}>{q.name} ? {q.mode === 'usb' ? 'USB' : `${q.host}:${q.port}`}</option>
+                <option value={q.id}>{q.name} · {q.mode === 'usb' ? 'USB' : `${q.host}:${q.port}`}</option>
               {/each}
             </select>
           </label>
@@ -460,7 +463,9 @@
             <button class:on={sides === 'two-sided-short-edge'} disabled={!duplexSupported} onclick={() => (sides = 'two-sided-short-edge')}>短边翻页</button>
           </div>
           <span class="small muted">
-            {#if duplexSupported}
+            {#if duplexSupported && sides !== 'one-sided' && totalPages === 1}
+              当前共 1 页，将自动按单面打印。
+            {:else if duplexSupported}
               长边翻页适合纵向装订（书本式），短边翻页适合横向顶部翻页。
             {:else}
               当前打印机不支持自动双面打印。

@@ -27,7 +27,7 @@
   import { addFilesToWork, exportPdf, pageItems } from '../lib/process.svelte';
       import { go, openPrint, openViewer, toast } from '../lib/ui.svelte';
 
-  let filter = $state<'all' | 'scan' | 'upload' | 'process'>('all');
+  let filter = $state<'all' | 'upload' | 'process'>('all');
   let menu = $state('');
   let uploading = $state(0);
   let dragging = $state(false);
@@ -176,7 +176,7 @@
 
   function kind(f: StoredFile): string {
     if (f.type === 'application/pdf') return `PDF · ${f.pages} 页`;
-    return f.dpi ? `${f.source === 'scan' ? '扫描件' : '图片'} · ${f.dpi} dpi` : '图片';
+    return f.dpi ? `图片 · ${f.dpi} dpi` : '图片';
   }
 </script>
 
@@ -211,7 +211,7 @@
   </div>
 
   <div class="seg filters">
-    {#each [['all', '全部'], ['scan', '扫描件'], ['upload', '已上传'], ['process', '已导出']] as [k, label]}
+    {#each [['all', '全部'], ['upload', '已上传'], ['process', '已导出']] as [k, label]}
       <button class:on={filter === k} onclick={() => (filter = k as typeof filter)}>{label}</button>
     {/each}
   </div>
@@ -223,7 +223,7 @@
       <Inbox size={40} strokeWidth={1.4} />
       <div>
         <b>暂无文件</b>
-        <p class="small">上传或拖入 PDF、图片，或在「网页扫描」中获取扫描件。</p>
+        <p class="small">上传或拖入 PDF、图片文件。</p>
       </div>
       <button class="btn" onclick={() => input.click()}><Upload size={17} /> 上传</button>
     </div>

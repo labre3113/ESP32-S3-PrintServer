@@ -28,7 +28,7 @@ body { min-height: 100%; height: auto; }
 .notice p { color: var(--text); }
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .notice svg { width: 19px; height: 19px; }
-.options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .method, .activity, .help { padding: 17px 19px; min-width: 0; }
 .method { display: grid; align-content: start; gap: 9px; }
 .method-head, .activity-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

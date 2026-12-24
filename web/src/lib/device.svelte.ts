@@ -17,6 +17,7 @@ export interface Job {
   user: string;
   state: 'pending' | 'held' | 'processing' | 'canceled' | 'aborted' | 'completed';
   reason: string;
+  sides?: 'one-sided' | 'two-sided-long-edge' | 'two-sided-short-edge';
   pages: number;
   bytes: number;
   time: number; // when it was created or ended, s since 1970 (device clock)

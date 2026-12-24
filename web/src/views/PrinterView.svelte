@@ -3,7 +3,7 @@
   import { cupsAvailable } from '../lib/cups';
   import PrinterQueues from '../components/PrinterQueues.svelte';
   import UsbIpCard from '../components/UsbIpCard.svelte';
-  import { displayError, jobName, jobUser, printerMessage, printerReason, supplyName, targetError } from '../lib/zh';
+  import { displayError, jobName, jobUser, printerMessage, printerReason, targetError } from '../lib/zh';
   import Printer from '@lucide/svelte/icons/printer';
   import Upload from '@lucide/svelte/icons/upload';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
@@ -11,7 +11,7 @@
   import CircleStop from '@lucide/svelte/icons/circle-stop';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import PlugZap from '@lucide/svelte/icons/plug-zap';
-  import { device, type Job, type Supply } from '../lib/device.svelte';
+  import { device, type Job } from '../lib/device.svelte';
   import { cancelJob, identifyPrinter, statusOk, statusText } from '../lib/ipp';
   import { formatSize, isSupported, prepareFile, saveFile } from '../lib/files.svelte';
   import {
@@ -42,9 +42,52 @@
   let cupsReady = $state(false);
   const p = $derived(device.printer);
   const t = $derived(device.target);
-  const active = $derived(p?.jobs.find((j) => j.id === p.active && (j.state === 'processing' || j.state === 'pending')));
   let cancelingId = $state<number | null>(null);
   const isCancelable = (j: Job) => j.state === 'processing' || j.state === 'pending' || j.state === 'held';
+  let clearedBeforeId = $state<number>(
+    (() => {
+      try {
+        return Number(localStorage.getItem('clearedJobsBeforeId.v1') || '0') || 0;
+      } catch {
+        return 0;
+      }
+    })(),
+  );
+  $effect(() => {
+    const jobs = p?.jobs ?? [];
+    if (!jobs.length || clearedBeforeId <= 0) return;
+    const maxId = Math.max(...jobs.map((j) => j.id));
+    if (maxId < clearedBeforeId) {
+      clearedBeforeId = 0;
+      try {
+        localStorage.setItem('clearedJobsBeforeId.v1', '0');
+      } catch {
+        /* private mode */
+      }
+    }
+  });
+  const visibleJobs = $derived((p?.jobs ?? []).filter((j) => isCancelable(j) || j.id > clearedBeforeId));
+  const hasFinishedJobs = $derived(visibleJobs.some((j) => !isCancelable(j)));
+  function clearHistory() {
+    const finishedIds = visibleJobs.filter((j) => !isCancelable(j)).map((j) => j.id);
+    if (!finishedIds.length) return;
+    clearedBeforeId = Math.max(clearedBeforeId, ...finishedIds);
+    try {
+      localStorage.setItem('clearedJobsBeforeId.v1', String(clearedBeforeId));
+    } catch {
+      /* private mode */
+    }
+  }
+  const heroTitle = $derived(device.online && p?.connected && p.model ? p.model : p?.name || '打印机');
+  const heroMeta = $derived.by(() => {
+    const parts: string[] = [];
+    if (p?.name && p.name !== heroTitle) parts.push(p.name);
+    if (device.network?.ipv4 && device.network.ipv4 !== '0.0.0.0') parts.push(device.network.ipv4);
+    if (device.network?.hostname) parts.push(`${device.network.hostname}.local`);
+    if (device.online && p?.connected && t?.mode === 'net') parts.push(`网络 ${t.host}:${t.port}`);
+    if (device.online && p?.message && printerMessage(p.message) !== status.text) parts.push(printerMessage(p.message));
+    return parts.join(' · ');
+  });
   let input: HTMLInputElement;
 
   let drivers = $state<TargetDriver[]>(DEFAULT_TARGET_DRIVERS);
@@ -142,7 +185,6 @@
     if (!p.connected) return { text: '未连接打印机', tone: 'warn' };
     if (p.reasons.some((r) => r.endsWith('-error'))) return { text: printerMessage(p.message), tone: 'err' };
     if (!isNet && scanIsUsb && device.scan?.reconnect_usb) return { text: '请重连 USB', tone: 'err' };
-    if (!isNet && scanIsUsb && device.scan?.state === 'scanning') return { text: '正在扫描', tone: 'busy' };
     if (!isNet && ((fwStatus?.connected_vid === 0x03f0 && fwStatus.usb_needs_fw) || p.message === 'Printer firmware initialization pending'))
       return { text: '正在初始化 / 等待固件就绪', tone: 'warn' };
     if (p.state === 'processing') return { text: '正在打印', tone: 'busy' };
@@ -151,19 +193,20 @@
     return { text: '就绪', tone: 'ok' };
   });
 
-  function inkColor(s: Supply): string {
-    const cs = s.color.match(/#[0-9a-f]{6}/gi) || ['#888'];
-    return cs.length > 1 ? `linear-gradient(90deg, ${cs.join(', ')})` : cs[0];
-  }
-
   const STATE: Record<Job['state'], [string, string]> = {
     pending: ['等待中', 'busy'],
     held: ['已暂停', 'warn'],
     processing: ['正在打印', 'busy'],
-    completed: ['已发送 · 未确认出纸', 'ok'],
+    completed: ['已发送', 'ok'],
     canceled: ['已取消', ''],
     aborted: ['失败', 'err'],
   };
+
+  function sidesLabel(sides?: Job['sides']): string {
+    if (sides === 'two-sided-long-edge') return '双面(长边)';
+    if (sides === 'two-sided-short-edge') return '双面(短边)';
+    return '';
+  }
 
   // the device's clock is set over the network; without it, no time
   function ago(t: number): string {
@@ -403,10 +446,12 @@
     <div class="art"><Printer size={40} strokeWidth={1.5} /></div>
     <div class="grow">
       <div class="row wrap">
-        <h1 class="ellipsis">{p?.name || '打印机'}</h1>
+        <h1 class="ellipsis">{heroTitle}</h1>
         <span class="pill {status.tone}"><span class="dot"></span>{status.text}</span>
       </div>
-      <p class="muted">{#if device.online && p?.connected}{p.model}{t?.mode === 'net' ? ` · 网络 ${t.host}:${t.port}` : ''}{p.message && printerMessage(p.message) !== status.text ? ` · ${printerMessage(p.message)}` : ''}{/if}</p>
+      {#if heroMeta}
+        <p class="muted small">{heroMeta}{#if device.network} · <a href="#/settings">设置</a>{/if}</p>
+      {/if}
       <div class="actions row wrap">
         <button class="btn primary" onclick={() => input.click()} disabled={!device.online}>
           <Upload size={17} /> 上传并打印
@@ -418,99 +463,21 @@
     </div>
   </section>
 
-  <UsbIpCard />
-
-  {#if usb && device.online && t?.mode !== 'net'}
-    <section class="card card-pad">
-      <div class="row wrap">
-        <h2 class="grow">USB 自动识别</h2>
-        <span class="pill {usb.connected ? usb.driver || cupsReady ? 'ok' : 'warn' : ''}">
-          {usb.connected ? usb.driver ? '已匹配本地驱动' : cupsReady ? '可在线转换' : '已连接 · 未匹配驱动' : '等待连接'}
-        </span>
-      </div>
-      {#if usb.connected}
-        <p>{usb.model || 'USB 打印机'} · {usb.vid.toString(16).padStart(4, '0')}:{usb.pid.toString(16).padStart(4, '0')}</p>
-        {#if usb.driver}
-          <p class="muted small">打印：{driverLabel(usb.driver)} · 扫描：{usb.scan ? '可用' : '未匹配扫描驱动'}</p>
-        {:else if cupsReady}
-          <p class="muted small">直接上传并打印，确认后由服务器临时转换。扫描：{usb.scan ? '可用' : '未匹配扫描驱动'}。</p>
-        {:else}
-          <p class="muted small">当前无可用的本地或在线转换驱动。配置好的电脑驱动仍可尝试 RAW 9100。扫描：{usb.scan ? '可用' : '未匹配扫描驱动'}。</p>
-        {/if}
-      {:else}
-        <p class="muted small">接入打印桥的 USB Host 接口并打开打印机电源即可自动识别，无需授权或手选。</p>
-      {/if}
-    </section>
-  {/if}
-
-  {#if p && p.reasons.length}
-    <section class="card card-pad alerts">
-      {#each p.reasons as r}
-        <div class="row">
-          <CircleAlert size={18} class={r.endsWith('-error') ? 'err' : 'warn'} />
-          <span>{printerReason(r)}</span>
-        </div>
-      {/each}
-    </section>
-  {/if}
-
-  {#if active}
-    <section class="card card-pad job">
-      <div class="row">
-        <div class="grow">
-          <h2 class="ellipsis">{jobName(active.name)}</h2>
-          <p class="muted small">
-            {active.state === 'pending' ? (active.reason === 'resources-are-not-ready' ? '已排队，等待设备空闲' : '等待接收文档') : `第 ${active.pages + 1} 页`} · {formatSize(active.bytes)}
-            已接收{active.user ? ` · 来自 ${jobUser(active.user)}` : ''}
-          </p>
-        </div>
-        <button class="btn danger" onclick={() => cancel(active.id, active.queue)}><CircleStop size={17} /> 取消打印</button>
-      </div>
-      <div class="bar indeterminate"><div></div></div>
-    </section>
-  {/if}
-
-  <section class="card card-pad">
-    <h2>耗材</h2>
-    {#if p?.supplies.length}
-      <div class="inks">
-        {#each p.supplies as s}
-          <div class="ink">
-            <div class="row"><span class="grow">{supplyName(s.name)}</span><b>{s.level >= 0 ? s.level + '%' : '未知'}</b></div>
-            <div class="bar">
-              <div style:width={(s.level >= 0 ? s.level : 0) + '%'} style:background={inkColor(s)}></div>
-            </div>
-          </div>
-        {/each}
-      </div>
-      <p class="muted small">加注过的墨盒可能显示为「未知」。</p>
-    {:else}
-      <p class="muted">{p?.connected ? '打印机尚未报告耗材余量。' : '未连接打印机。'}</p>
-    {/if}
-  </section>
-
-  <section class="card card-pad">
+  <section class="card card-pad print-list">
     <div class="row wrap jobs-head">
       <h2 class="grow">打印列表</h2>
-      {#if active}
-        <button
-          type="button"
-          class="btn danger btn-sm"
-          disabled={cancelingId === active.id}
-          onclick={() => cancel(active.id, active.queue ?? 0)}
-        >
-          <CircleStop size={14} /> {cancelingId === active.id ? '取消中…' : '取消当前打印'}
-        </button>
+      {#if hasFinishedJobs}
+        <button type="button" class="btn ghost btn-sm" onclick={clearHistory}>清空记录</button>
       {/if}
     </div>
-    {#if p?.jobs.length}
+    {#if visibleJobs.length}
       <ul class="jobs">
-        {#each p.jobs as j (j.id)}
+        {#each visibleJobs as j (j.id)}
           {@const [label, tone] = STATE[j.state] || ['未知状态', '']}
           <li class="job-item">
             <div class="row wrap">
               <div class="grow">
-                <div class="ellipsis">{jobName(j.name)}</div>
+                <div class="ellipsis job-title">{jobName(j.name)}</div>
                 <div class="muted small">
                   {#if isCancelable(j)}
                     {[
@@ -519,11 +486,12 @@
                         : j.reason === 'resources-are-not-ready'
                           ? '排队中'
                           : '等待接收文档',
+                      sidesLabel(j.sides),
                       formatSize(j.bytes),
                       jobUser(j.user),
                     ].filter(Boolean).join(' · ')}
                   {:else}
-                    {[`${j.pages} 页`, ago(j.time), jobUser(j.user)].filter(Boolean).join(' · ')}
+                    {[`${j.pages} 页`, sidesLabel(j.sides), ago(j.time), jobUser(j.user)].filter(Boolean).join(' · ')}
                   {/if}
                 </div>
               </div>
@@ -548,85 +516,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="muted">打印桥本次启动后暂无打印任务。</p>
-    {/if}
-  </section>
-
-  <PrinterQueues />
-
-  <section class="card card-pad target">
-    <div class="row wrap">
-      <div class="row grow">
-        <PlugZap size={18} />
-        <h2>默认打印机（AirPrint）</h2>
-      </div>
-      {#if t}
-        <span class="pill {t.mode === 'usb' ? 'ok' : t.probe === 'ok' ? 'ok' : t.probe === 'failed' ? 'warn' : ''}">
-          {t.mode === 'usb' ? '当前：USB 直连' : `当前：网络 ${t.host}:${t.port}`}
-        </span>
-      {/if}
-    </div>
-    <div class="seg target-seg" role="group" aria-label="默认打印机连接方式">
-      <button type="button" class:on={formMode === 'usb'} onclick={() => pickMode('usb')}>USB 直连（默认）</button>
-      <button type="button" class:on={formMode === 'net'} onclick={() => pickMode('net')}>网络打印机（TCP 9100）</button>
-    </div>
-
-    {#if formMode === 'net'}
-      <div class="target-fields">
-        <label class="field">
-          <span class="label">打印机 IP / 主机名</span>
-          <input
-            class="input"
-            type="text"
-            placeholder="例如 192.168.1.50 或 printer.local"
-            bind:value={formHost}
-            oninput={() => (dirty = true)}
-          />
-        </label>
-        <label class="field">
-          <span class="label">TCP 端口</span>
-          <input
-            class="input"
-            type="number"
-            min="1"
-            max="65535"
-            bind:value={formPort}
-            oninput={() => (dirty = true)}
-          />
-        </label>
-        <label class="field">
-          <span class="label">打印语言 / 驱动</span>
-          <select class="input" bind:value={formDriver} onchange={() => (dirty = true)}>
-            {#each drivers as d (d.id)}
-              <option value={d.id}>{driverLabel(d.id, d.model)}</option>
-            {/each}
-          </select>
-        </label>
-      </div>
-      <div class="row wrap">
-        <button type="button" class="btn" onclick={probeNet} disabled={probingTarget || savingTarget}>
-          {probingTarget ? '正在测试…' : '测试连接'}
-        </button>
-        <button type="button" class="btn primary" onclick={saveTarget} disabled={savingTarget || probingTarget}>
-          {savingTarget ? '保存中…' : '保存并生效'}
-        </button>
-      </div>
-      <p class="muted small">
-        适用于自带网口或老 Wi-Fi、监听 RAW 9100 端口的打印机；开启后即可通过 iPhone AirPrint、Android 系统打印或本工作台无线打印（网络打印与 USB 扫描 / 网络扫描互不冲突，可同时使用）。
-      </p>
-    {:else}
-      <p class="muted small">默认自动识别插入开发板 USB OTG 接口的打印机与扫描仪；无需任何额外配置。</p>
-      {#if dirty || t?.mode === 'net'}
-        <div class="row wrap">
-          <button type="button" class="btn primary" onclick={saveTarget} disabled={savingTarget}>
-            {savingTarget ? '保存中…' : '保存并切换为 USB'}
-          </button>
-        </div>
-      {/if}
-    {/if}
-
-    {#if targetHint}
-      <p class="small {targetHint.tone === 'err' ? 'err' : targetHint.tone === 'ok' ? 'ok-note' : 'muted'}">{targetHint.text}</p>
+      <p class="muted empty-jobs">打印桥本次启动后暂无打印任务。</p>
     {/if}
   </section>
 
@@ -733,27 +623,122 @@
     </section>
   {/if}
 
-  {#if device.network}
-    <section class="card card-pad tips">
-      <h2>打印桥网络</h2>
-      <p class="small">发现名称：{p?.name ?? '—'}</p>
-      <p class="small">IPv4：{device.network.ipv4 || '未连接'} · {device.network.mode === 'static' ? '静态 IPv4' : '自动获取（DHCP）'}</p>
-      <p class="small">局域网名称：{device.network.hostname}.local</p>
-      {#if device.access}
-        <p class="small">设备访问控制：{device.access.enabled ? `已开启（${device.access.count} 条地址）` : '已关闭'}</p>
-      {/if}
-      <p class="muted small">可在 <a href="#/settings">设备设置</a> 修改地址、名称或打印／扫描白名单。</p>
+  {#if p && p.reasons.length}
+    <section class="card card-pad alerts">
+      {#each p.reasons as r}
+        <div class="row">
+          <CircleAlert size={18} class={r.endsWith('-error') ? 'err' : 'warn'} />
+          <span>{printerReason(r)}</span>
+        </div>
+      {/each}
     </section>
   {/if}
 
-  <section class="card card-pad tips">
-    <h2>其他打印方式</h2>
-    <p class="muted small">
-      iPhone、iPad 和 Mac 可通过 AirPrint 打印，Android 可通过系统「默认打印服务（Mopria）」打印；
-      若手头打印机只带老式网口/无 AirPrint，可直接在上方切换为「网络打印机（TCP 9100）」转发。
-      短按打印桥扫描按键可扫描一页，双击打印测试页，长按可取消作业。
-    </p>
-  </section>
+  <div class="low-freq-grid">
+    <section class="card compact-card target-compact">
+      <div class="row wrap compact-head">
+        <div class="row grow compact-title">
+          <PlugZap size={16} />
+          <h2>默认打印机（AirPrint）</h2>
+        </div>
+        {#if t}
+          <span class="pill {t.mode === 'usb' ? 'ok' : t.probe === 'ok' ? 'ok' : t.probe === 'failed' ? 'warn' : ''}">
+            {t.mode === 'usb' ? 'USB 直连' : `网络 ${t.host}:${t.port}`}
+          </span>
+        {/if}
+      </div>
+      <div class="seg target-seg" role="group" aria-label="默认打印机连接方式">
+        <button type="button" class:on={formMode === 'usb'} onclick={() => pickMode('usb')}>USB 直连</button>
+        <button type="button" class:on={formMode === 'net'} onclick={() => pickMode('net')}>网络（TCP 9100）</button>
+      </div>
+
+      {#if formMode === 'net'}
+        <div class="target-fields-compact">
+          <label class="field">
+            <span class="label">打印机 IP / 主机名</span>
+            <input
+              class="input"
+              type="text"
+              placeholder="例如 192.168.1.50"
+              bind:value={formHost}
+              oninput={() => (dirty = true)}
+            />
+          </label>
+          <label class="field">
+            <span class="label">TCP 端口</span>
+            <input
+              class="input"
+              type="number"
+              min="1"
+              max="65535"
+              bind:value={formPort}
+              oninput={() => (dirty = true)}
+            />
+          </label>
+          <label class="field">
+            <span class="label">打印语言 / 驱动</span>
+            <select class="input" bind:value={formDriver} onchange={() => (dirty = true)}>
+              {#each drivers as d (d.id)}
+                <option value={d.id}>{driverLabel(d.id, d.model)}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+        <div class="row wrap">
+          <button type="button" class="btn btn-sm" onclick={probeNet} disabled={probingTarget || savingTarget}>
+            {probingTarget ? '测试中…' : '测试连接'}
+          </button>
+          <button type="button" class="btn primary btn-sm" onclick={saveTarget} disabled={savingTarget || probingTarget}>
+            {savingTarget ? '保存中…' : '保存并生效'}
+          </button>
+        </div>
+      {:else}
+        <p class="muted small">自动识别插入 USB OTG 口的打印机。</p>
+        {#if dirty || t?.mode === 'net'}
+          <div class="row wrap">
+            <button type="button" class="btn primary btn-sm" onclick={saveTarget} disabled={savingTarget}>
+              {savingTarget ? '保存中…' : '保存并切换为 USB'}
+            </button>
+          </div>
+        {/if}
+      {/if}
+
+      {#if targetHint}
+        <p class="small {targetHint.tone === 'err' ? 'err' : targetHint.tone === 'ok' ? 'ok-note' : 'muted'}">{targetHint.text}</p>
+      {/if}
+    </section>
+
+    {#if usb && device.online && t?.mode !== 'net'}
+      <section class="card compact-card">
+        <div class="row wrap compact-head">
+          <h2 class="grow">USB 自动识别</h2>
+          <span class="pill {usb.connected ? usb.driver || cupsReady ? 'ok' : 'warn' : ''}">
+            {usb.connected ? usb.driver ? '已匹配驱动' : cupsReady ? '可在线转换' : '未匹配驱动' : '等待连接'}
+          </span>
+        </div>
+        {#if usb.connected}
+          <p class="small"><b>{usb.model || 'USB 打印机'}</b> · <code>{usb.vid.toString(16).padStart(4, '0')}:{usb.pid.toString(16).padStart(4, '0')}</code></p>
+          {#if usb.driver}
+            <p class="muted small">{driverLabel(usb.driver)}</p>
+          {:else if cupsReady}
+            <p class="muted small">可由服务器临时转换并打印。</p>
+          {:else}
+            <p class="muted small">暂无可用内置驱动，电脑仍可走 RAW 9100。</p>
+          {/if}
+        {:else}
+          <p class="muted small">接入打印桥 USB Host 口并开机即可自动识别。</p>
+        {/if}
+      </section>
+    {/if}
+
+    <PrinterQueues />
+
+    <UsbIpCard />
+  </div>
+
+  <p class="muted small footer-note">
+    支持 iPhone AirPrint、Android Mopria 无线打印 · 双击打印桥按键可打测试页，长按取消作业
+  </p>
 </div>
 
 <style>
@@ -764,10 +749,60 @@
   }
   .hero,
   .alerts,
-  .job,
+  .print-list,
   .target,
-  .tips {
+  .low-freq-grid,
+  .tips,
+  .footer-note {
     grid-column: 1 / -1;
+  }
+  .print-list {
+    min-height: 220px;
+    display: grid;
+    align-content: start;
+    gap: 6px;
+  }
+  .job-title {
+    font-weight: 600;
+  }
+  .empty-jobs {
+    padding: 24px 0;
+    text-align: center;
+  }
+  .low-freq-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .compact-card {
+    padding: 14px;
+    display: grid;
+    gap: 8px;
+  }
+  .compact-title {
+    gap: 6px;
+  }
+  .compact-card h2,
+  .compact-head h2 {
+    font-size: 0.94rem;
+    margin: 0;
+  }
+  .compact-card p {
+    margin: 0;
+  }
+  .compact-card :global(.pill) {
+    font-size: 0.74rem;
+    padding: 2px 8px;
+  }
+  .target-fields-compact {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .footer-note {
+    text-align: center;
+    margin: 2px 0 0;
   }
   .target {
     display: grid;
@@ -791,7 +826,8 @@
     margin-bottom: 6px;
   }
   @media (max-width: 900px) {
-    .grid {
+    .grid,
+    .low-freq-grid {
       grid-template-columns: 1fr;
     }
     .target-fields {
@@ -830,12 +866,6 @@
   .alerts :global(.err) {
     color: var(--err);
   }
-  .job h2 {
-    margin: 0;
-  }
-  .job .bar {
-    margin-top: 12px;
-  }
   .indeterminate > div {
     width: 35%;
     animation: slide 1.4s ease-in-out infinite;
@@ -847,19 +877,6 @@
     to {
       transform: translateX(300%);
     }
-  }
-  .inks {
-    display: grid;
-    gap: 14px;
-    margin-bottom: 12px;
-  }
-  .ink .bar {
-    height: 10px;
-    margin-top: 6px;
-    border-radius: 5px;
-  }
-  .ink .bar > div {
-    border-radius: 5px;
   }
   .jobs-head {
     margin-bottom: 12px;

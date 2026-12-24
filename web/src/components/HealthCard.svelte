@@ -41,7 +41,7 @@
     </table>
     <p class="muted small">{#if data.internal.minimum < 1024}内部内存最低 {data.internal.minimum} 字节。{/if}本次启动后，OTA 任务创建失败 {data.otaFailures} 次，设置写入任务创建失败 {data.settingsFailures} 次。</p>
     {#if data.internal.largest < 8192}
-      <p role="status">内部连续内存不足 8 KiB。请等打印或扫描结束后刷新，再尝试升级。</p>
+      <p role="status">内部连续内存不足 8 KiB。请等打印结束后刷新，再尝试升级。</p>
     {/if}
   {/if}
 </section>

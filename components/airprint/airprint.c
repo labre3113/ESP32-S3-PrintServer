@@ -980,6 +980,15 @@ static const char *job_reason(const job_t *j)
     }
 }
 
+static const char *job_sides_name(int sides)
+{
+    switch (sides) {
+    case PRINTER_SIDES_TWO_SIDED_LONG_EDGE: return "two-sided-long-edge";
+    case PRINTER_SIDES_TWO_SIDED_SHORT_EDGE: return "two-sided-short-edge";
+    default: return "one-sided";
+    }
+}
+
 static void add_job_attrs(ipp_out_t *o, const conn_t *c, const job_t *j, const filter_t *f)
 {
     char uri[160], path[48];
@@ -1011,6 +1020,8 @@ static void add_job_attrs(ipp_out_t *o, const conn_t *c, const job_t *j, const f
             ipp_out_int(o, IPP_TAG_INTEGER, "job-k-octets-processed", (int32_t)(j->bytes / 1024));
         if (W("document-format") && j->format[0])
             ipp_out_str(o, IPP_TAG_MIMETYPE, "document-format", j->format);
+        if (W("sides"))
+            ipp_out_str(o, IPP_TAG_KEYWORD, "sides", job_sides_name(j->sides));
         if (W("job-printer-up-time"))
             ipp_out_int(o, IPP_TAG_INTEGER, "job-printer-up-time", (int32_t)(time(NULL) - s_start) + 1);
         if (W("time-at-creation"))
@@ -1171,6 +1182,12 @@ static int pipe_page_begin(void *user, const raster_page_t *pg)
         };
         p->dpi = pg->dpi;
         int sides = p->job->sides ? p->job->sides : pg->duplex;
+        if (!p->job->sides && sides) {
+            pthread_mutex_lock(&s_lock);
+            if (!p->job->sides)
+                p->job->sides = sides;
+            pthread_mutex_unlock(&s_lock);
+        }
         LOGI("job %d: %s %d dpi, %s, sides=%d", p->job->id, d->papers[paper].name, pg->dpi,
              pg->bytes_pp == 3 ? "color" : "gray", sides);
         p->drv_job = d->job_begin(d, &p->io, pg->dpi, paper);
@@ -1629,7 +1646,13 @@ static void handle_ipp(conn_t *c)
             } else if (fmt[0]) {
                 snprintf(j->format, sizeof(j->format), "%s", fmt);
             }
-            if (status == IPP_OK) j->opening = true;
+            if (status == IPP_OK) {
+                if (!j->sides) {
+                    int doc_sides = parse_sides(req);
+                    if (doc_sides) j->sides = doc_sides;
+                }
+                j->opening = true;
+            }
             pthread_mutex_unlock(&s_lock);
             if (status == IPP_OK)
                 status = print_document(c, j, cfg, &message);
@@ -1861,8 +1884,8 @@ int airprint_status_json(void *ctx, char *buf, size_t n)
         PUT(",\"user\":");
         STR(j->user);
         // a time, not an age: the snapshot only changes when something happens
-        PUT(",\"state\":\"%s\",\"reason\":\"%s\",\"pages\":%d,\"bytes\":%lld,\"time\":%lld,",
-            job_state_name(j->state), job_reason(j), j->impressions, (long long)j->bytes,
+        PUT(",\"state\":\"%s\",\"reason\":\"%s\",\"sides\":\"%s\",\"pages\":%d,\"bytes\":%lld,\"time\":%lld,",
+            job_state_name(j->state), job_reason(j), job_sides_name(j->sides), j->impressions, (long long)j->bytes,
             (long long)(j->completed ? j->completed : j->created));
         PUT("\"diagnostic\":{\"result\":\"%s\",\"raster_result\":%d,\"lines\":%d,\"height\":%d,\"body_remaining\":%lld,\"socket_errno\":%d,\"bytes_out\":%u,\"driver_end_ok\":%s,\"input_failed\":%s,\"write_failed\":%s}}",
             j->diagnostic ? j->diagnostic : "unavailable", j->raster_result, j->line, j->height,

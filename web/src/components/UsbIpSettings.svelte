@@ -49,7 +49,7 @@
 {#if supported}
   <section class="card card-pad" aria-labelledby="usbip-settings-heading">
     <h2 id="usbip-settings-heading">虚拟 USB 自动切换</h2>
-    <p class="muted small">默认开启，TCP 3240。电脑端占用期间，本机打印/扫描会排队等待（最长约 90 秒）；断开电脑端连接后自动恢复。设置保存后立即生效。</p>
+    <p class="muted small">默认开启，TCP 3240。电脑端占用期间，本机打印任务会排队等待（最长约 90 秒）；断开电脑端连接后自动恢复。设置保存后立即生效。</p>
     <form onsubmit={(event) => { event.preventDefault(); void save(); }}>
       <label><input type="checkbox" bind:checked={enabled} disabled={!loaded || busy} />启用虚拟 USB</label>
       <div class="row wrap">

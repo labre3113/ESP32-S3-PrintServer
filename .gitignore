@@ -65,6 +65,7 @@ __pycache__/
 
 # Local firmware, Windows host binaries, diagnostics and secrets
 /build-*/
+/dist-bin/
 /.env.*
 !/.env.example
 /host/*.exe

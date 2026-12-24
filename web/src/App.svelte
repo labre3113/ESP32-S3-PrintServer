@@ -7,14 +7,12 @@
   import Viewer from './components/Viewer.svelte';
   import FilePicker from './components/FilePicker.svelte';
   import PrinterView from './views/PrinterView.svelte';
-  import ScannerView from './views/ScannerView.svelte';
   import FilesView from './views/FilesView.svelte';
   import ProcessView from './views/ProcessView.svelte';
   import SettingsView from './views/SettingsView.svelte';
   import { connect } from './lib/device.svelte';
   import { loadFiles } from './lib/files.svelte';
   import { loadWork } from './lib/process.svelte';
-  import { initScanSync } from './lib/scan.svelte';
   import { ui } from './lib/ui.svelte';
 
   import WorkbenchView from './views/WorkbenchView.svelte';
@@ -33,11 +31,10 @@
     }).catch(() => {});
     const onHash = () => { hash = location.hash; main.scrollTop = 0; main.focus({preventScroll:true}); };
     addEventListener('hashchange', onHash);
-    const stopScanSync = initScanSync();
     const disconnect = connect();
     loadFiles();
     loadWork();
-    return () => { controller.abort(); disconnect(); stopScanSync(); removeEventListener('hashchange', onHash); };
+    return () => { controller.abort(); disconnect(); removeEventListener('hashchange', onHash); };
   });
 
   $effect(() => {
@@ -59,8 +56,6 @@
           <WorkbenchView {hasUpdate} />
         {:else if current === 'printer'}
           <PrinterView />
-        {:else if current === 'scanner'}
-          <ScannerView />
         {:else if current === 'files'}
           <FilesView />
         {:else if current === 'settings'}

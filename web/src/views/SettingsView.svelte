@@ -152,8 +152,8 @@
     if (!access || access.setupOnly || savingAccess || savingNetwork || restarting) return;
     accessNote = '';
     accessError = false;
-    if ((access.enabled && !access.devices.length) || access.devices.some(d => !d.address.trim() || !d.name.trim() || byteSize(d.name.trim()) > 47 || (!d.print && !d.scan))) {
-      accessNote = '每条规则都要填写 IP 或 MAC 和名称（最多 47 字节），并至少允许打印或扫描中的一项。开启时至少添加一台设备。';
+    if ((access.enabled && !access.devices.length) || access.devices.some(d => !d.address.trim() || !d.name.trim() || byteSize(d.name.trim()) > 47 || !d.print)) {
+      accessNote = '每条规则都要填写 IP 或 MAC 和名称（最多 47 字节），并允许打印。开启时至少添加一台设备。';
       accessError = true;
       return;
     }
@@ -168,7 +168,7 @@
       fields[`ip${i}`] = d?.kind === 'mac' ? normalizeMac(d.address) : d?.address.trim() ?? '';
       fields[`name${i}`] = d?.name.trim() ?? '';
       fields[`print${i}`] = d?.print ? '1' : '0';
-      fields[`scan${i}`] = d?.scan ? '1' : '0';
+      fields[`scan${i}`] = d?.print ? '1' : '0';
     }
     savingAccess = true;
     try {
@@ -185,7 +185,7 @@
   let rebootNote = $state('');
   async function rebootDevice() {
     if (rebootBusy) return;
-    if (!confirm('确定重启设备？重启期间打印和扫描会短暂中断。')) return;
+    if (!confirm('确定重启设备？重启期间打印会短暂中断。')) return;
     rebootBusy = true;
     rebootNote = '';
     try {
@@ -206,7 +206,7 @@
 </script>
 
 <div class="settings">
-  <header><h1>设备设置</h1><p class="muted">在工作台修改打印机名称、网络地址和打印／扫描白名单。</p></header>
+  <header><h1>设备设置</h1><p class="muted">在工作台修改打印机名称、网络地址和打印访问白名单。</p></header>
   {#if loading}
     <p role="status">正在读取设置…</p>
   {:else if loadError}
@@ -216,7 +216,7 @@
       <section class="card card-pad" aria-labelledby="admin-heading">
         <h2 id="admin-heading">管理员保护</h2>
         {#if !admin.available}
-          <p role="alert">管理员凭据暂不可用。管理操作已锁定，请现场恢复；打印扫描不受影响。</p>
+          <p role="alert">管理员凭据暂不可用。管理操作已锁定，请现场恢复；打印不受影响。</p>
         {:else if !admin.enabled}
           <p>尚未启用 · 仅适合可信局域网。</p>
           <p class="muted small">首次启用或忘记密码：现场进入配网模式，修改默认热点密码，重新进入私有热点后打开「工作台管理员设置」。启用后日常管理无需按键。</p>
@@ -244,7 +244,7 @@
     {#if !admin?.enabled || admin.authenticated}<HealthCard />{/if}
     <section class="card card-pad" aria-labelledby="reboot-heading">
       <h2 id="reboot-heading">重启设备</h2>
-      <p class="muted small">设置保存后若未自动生效，可在此重启。重启期间打印、扫描和网页会短暂中断。</p>
+      <p class="muted small">设置保存后若未自动生效，可在此重启。重启期间打印和网页会短暂中断。</p>
       {#if rebootNote}<p role="status">{rebootNote}</p>{/if}
       <button class="btn" type="button" disabled={rebootBusy} onclick={() => void rebootDevice()}>{rebootBusy ? '正在重启…' : '重启设备'}</button>
     </section>
@@ -281,10 +281,10 @@
     </section>
 
     <section class="card card-pad" aria-labelledby="access-heading">
-      <h2 id="access-heading">打印／扫描白名单</h2>
-      <p class="muted small">默认关闭；开启后按客户端的 IP 或 MAC 放行，每条规则可分别授权打印和扫描。MAC 适合 DHCP 客户端，仅限同一二层网络；iPhone 请使用当前 Wi‑Fi 的固定私有地址。</p>
+      <h2 id="access-heading">打印访问白名单</h2>
+      <p class="muted small">默认关闭；开启后按客户端的 IP 或 MAC 放行。MAC 适合 DHCP 客户端，仅限同一二层网络；iPhone 请使用当前 Wi‑Fi 的固定私有地址。</p>
       {#if access.setupOnly}
-        <p role="status">USB/IP 已开启：电脑端正在打印或扫描时，本机任务会排队等待（最长约 90 秒）；断开电脑端连接后自动恢复。白名单在工作台中只读，如需修改请断开电脑端后长按 BOOT 约 6 秒进入配网热点。</p>
+        <p role="status">USB/IP 已开启：电脑端正在打印时，本机任务会排队等待（最长约 90 秒）；断开电脑端连接后自动恢复。白名单在工作台中只读，如需修改请断开电脑端后长按 BOOT 约 6 秒进入配网热点。</p>
       {/if}
       <p class="muted small">USB/IP 使用明文 TCP 3240；白名单关闭时，同一局域网内的主机都可尝试连接，请只在可信网络使用。</p>
       <form onsubmit={saveAccess}>
@@ -302,7 +302,6 @@
               </div>
               <div class="row wrap">
                 <label class="check"><input type="checkbox" bind:checked={rule.print} /> 允许打印</label>
-                <label class="check"><input type="checkbox" bind:checked={rule.scan} /> 允许扫描</label>
                 <button type="button" class="btn ghost" aria-label={`移除设备 ${i + 1}`} onclick={() => access?.devices.splice(i, 1)}>移除</button>
               </div>
             </fieldset>
@@ -317,7 +316,7 @@
       </form>
       {#if !access.currentMac}<small class="muted">未识别到当前设备的 MAC。可手动填入；如果打印桥无法识别该设备，请改用 IP 规则。</small>{/if}
       {#if accessNote}<p role={accessError ? 'alert' : 'status'}>{accessNote}</p>{/if}
-      <small class="muted">白名单只限制打印和扫描。MAC 可被冒用，不是管理鉴权。{admin?.enabled ? '管理操作需管理员登录。' : '当前未启用管理员保护，仅限可信网络使用。'}</small>
+      <small class="muted">白名单只限制打印访问。MAC 可被冒用，不是管理鉴权。{admin?.enabled ? '管理操作需管理员登录。' : '当前未启用管理员保护，仅限可信网络使用。'}</small>
     </section>
     <UsbIpSettings csrf={network.token} />
     <RecoverySettings csrf={network.token} />

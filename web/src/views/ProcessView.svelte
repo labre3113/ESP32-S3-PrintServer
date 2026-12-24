@@ -136,7 +136,7 @@
     <Layers size={40} strokeWidth={1.4} />
     <div>
       <b>尚未添加页面</b>
-      <p class="small">可从本地文件添加扫描件、图片或 PDF 页面，也可开始证件复印。</p>
+      <p class="small">可从本地文件添加图片或 PDF 页面，也可制作证件拼版。</p>
     </div>
     <div class="row wrap" style="justify-content:center">
       <button class="btn primary" onclick={fromFiles}><FolderOpen size={17} /> 从本地文件添加</button>
