@@ -32,6 +32,7 @@
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "esp_pthread.h"
+#include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #define LOGI(...) ESP_LOGI("airprint", __VA_ARGS__)
@@ -84,6 +85,7 @@ typedef struct {
     time_t created, processing, completed;
     int impressions;
     int sides;                  // PRINTER_SIDES_*
+    bool sides_set;
     int64_t bytes;
     // Metadata only: retained with the recent job for read-only diagnosis.
     const char *diagnostic;
@@ -103,6 +105,7 @@ static job_t s_jobs[MAX_JOBS];      // ring of recent jobs
 static int s_next_id = 1;
 static job_t *s_active;             // pending or processing job
 static time_t s_start;
+static char s_boot[17];
 static int s_connections;
 static atomic_bool s_web_listening, s_ipp_listening;
 
@@ -1083,15 +1086,26 @@ static job_t *queue_job_find(int id, uint32_t queue)
     return j && j->queue == queue ? j : NULL;
 }
 
-static int parse_sides(const ipp_request_t *req)
+static bool parse_sides(const ipp_request_t *req, int *out)
 {
+    const ipp_attr_t *a = ipp_find(req, 0, "sides");
+    if (!a)
+        return false;
     char sides[32];
-    ipp_attr_str(ipp_find(req, 0, "sides"), sides, sizeof(sides));
-    if (!strcmp(sides, "two-sided-long-edge"))
-        return PRINTER_SIDES_TWO_SIDED_LONG_EDGE;
-    if (!strcmp(sides, "two-sided-short-edge"))
-        return PRINTER_SIDES_TWO_SIDED_SHORT_EDGE;
-    return PRINTER_SIDES_ONE_SIDED;
+    ipp_attr_str(a, sides, sizeof(sides));
+    if (!strcmp(sides, "one-sided")) {
+        *out = PRINTER_SIDES_ONE_SIDED;
+        return true;
+    }
+    if (!strcmp(sides, "two-sided-long-edge")) {
+        *out = PRINTER_SIDES_TWO_SIDED_LONG_EDGE;
+        return true;
+    }
+    if (!strcmp(sides, "two-sided-short-edge")) {
+        *out = PRINTER_SIDES_TWO_SIDED_SHORT_EDGE;
+        return true;
+    }
+    return false;
 }
 
 static job_t *job_create(const ipp_request_t *req, uint32_t queue)
@@ -1102,7 +1116,7 @@ static job_t *job_create(const ipp_request_t *req, uint32_t queue)
     j->queue = queue;
     j->state = JOB_PENDING;
     j->created = time(NULL);
-    j->sides = parse_sides(req);
+    j->sides_set = parse_sides(req, &j->sides);
     ipp_attr_str(ipp_find(req, IPP_TAG_OPERATION, "job-name"), j->name, sizeof(j->name));
     ipp_attr_str(ipp_find(req, IPP_TAG_OPERATION, "requesting-user-name"), j->user, sizeof(j->user));
     atomic_init(&j->cancel, false);
@@ -1181,11 +1195,13 @@ static int pipe_page_begin(void *user, const raster_page_t *pg)
             .ctx = p,
         };
         p->dpi = pg->dpi;
-        int sides = p->job->sides ? p->job->sides : pg->duplex;
-        if (!p->job->sides && sides) {
+        int sides = p->job->sides_set ? p->job->sides : pg->duplex;
+        if (!p->job->sides_set && sides) {
             pthread_mutex_lock(&s_lock);
-            if (!p->job->sides)
+            if (!p->job->sides_set) {
                 p->job->sides = sides;
+                p->job->sides_set = true;
+            }
             pthread_mutex_unlock(&s_lock);
         }
         LOGI("job %d: %s %d dpi, %s, sides=%d", p->job->id, d->papers[paper].name, pg->dpi,
@@ -1647,9 +1663,12 @@ static void handle_ipp(conn_t *c)
                 snprintf(j->format, sizeof(j->format), "%s", fmt);
             }
             if (status == IPP_OK) {
-                if (!j->sides) {
-                    int doc_sides = parse_sides(req);
-                    if (doc_sides) j->sides = doc_sides;
+                if (!j->sides_set) {
+                    int doc_sides = PRINTER_SIDES_ONE_SIDED;
+                    if (parse_sides(req, &doc_sides)) {
+                        j->sides = doc_sides;
+                        j->sides_set = true;
+                    }
                 }
                 j->opening = true;
             }
@@ -1854,6 +1873,10 @@ int airprint_status_json(void *ctx, char *buf, size_t n)
     STR(s_cfg->name);
     PUT(",\"model\":");
     STR(s_cfg->make_model);
+    if (s_boot[0]) {
+        PUT(",\"boot\":");
+        STR(s_boot);
+    }
     pthread_mutex_lock(&s_lock);
     expire_pending();
     int state = printer_state(&st);
@@ -2262,6 +2285,15 @@ int airprint_start(const airprint_config_t *cfg)
 {
     s_cfg = cfg;
     s_start = time(NULL);
+#ifdef ESP_PLATFORM
+    snprintf(s_boot, sizeof(s_boot), "%08lx%08lx",
+             (unsigned long)esp_random(), (unsigned long)esp_random());
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    snprintf(s_boot, sizeof(s_boot), "%08lx%08lx", (unsigned long)ts.tv_sec,
+             (unsigned long)((uint32_t)ts.tv_nsec ^ (uint32_t)getpid()));
+#endif
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, LISTEN_STACK_SIZE);

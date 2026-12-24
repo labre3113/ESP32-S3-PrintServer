@@ -26,6 +26,7 @@ export interface Job {
 export interface PrinterState {
   name: string;
   model: string;
+  boot?: string;
   connected: boolean;
   state: 'idle' | 'processing' | 'stopped';
   message: string;

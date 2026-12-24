@@ -15,16 +15,20 @@ test('request layout', () => {
   assert.deepEqual(d.attrs['job-id'], [258]);
 });
 
-test('printJobRequest includes sides job template attribute for duplex', () => {
+test('printJobRequest always includes sides in the job template group', () => {
   const prev = (globalThis as { location?: { host: string } }).location;
   (globalThis as { location?: { host: string } }).location = { host: 'oneprint.local' };
   try {
-    const simplex = decodeResponse(printJobRequest('test', 'image/urf', 0, 'one-sided').buffer as ArrayBuffer);
-    assert.equal(simplex.attrs['sides'], undefined);
-    const duplexLong = printJobRequest('test', 'image/urf', 0, 'two-sided-long-edge');
-    assert.ok(duplexLong.includes(0x02)); // job template group delimiter
-    const decoded = decodeResponse(duplexLong.buffer as ArrayBuffer);
-    assert.deepEqual(decoded.attrs['sides'], ['two-sided-long-edge']);
+    for (const sides of ['one-sided', 'two-sided-long-edge'] as const) {
+      const request = printJobRequest('test', 'image/urf', 0, sides);
+      const decoded = decodeResponse(request.buffer as ArrayBuffer);
+      assert.deepEqual(decoded.attrs['sides'], [sides]);
+      const template = new Uint8Array([
+        0x02, 0x44, 0, 5, ...new TextEncoder().encode('sides'),
+        0, sides.length, ...new TextEncoder().encode(sides), 0x03,
+      ]);
+      assert.deepEqual(request.subarray(-template.length), template);
+    }
   } finally {
     (globalThis as { location?: { host: string } }).location = prev;
   }

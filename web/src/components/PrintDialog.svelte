@@ -124,10 +124,10 @@
   });
 
   $effect(() => {
-    if (!queue) return;
-    if (!queue.color) gray = true;
-    if (!(queue.papers & (paper === 'a4' ? 1 : 2))) paper = queue.papers & 1 ? 'a4' : 'letter';
-    if (!(dpi === 300 ? queue.dpi300 : queue.dpi600)) dpi = queue.dpi600 ? 600 : 300;
+    if (!activeQueue) return;
+    if (!activeQueue.color) gray = true;
+    if (!(activeQueue.papers & (paper === 'a4' ? 1 : 2))) paper = activeQueue.papers & 1 ? 'a4' : 'letter';
+    if (!(dpi === 300 ? activeQueue.dpi300 : activeQueue.dpi600)) dpi = activeQueue.dpi600 ? 600 : 300;
   });
 
   // svelte-ignore state_referenced_locally
@@ -427,8 +427,8 @@
         <div class="field">
           <span class="label">纸张</span>
           <div class="seg">
-            <button class:on={paper === 'a4'} disabled={!!queue && !(queue.papers & 1)} onclick={() => (paper = 'a4')}>A4</button>
-            <button class:on={paper === 'letter'} disabled={cups || (!!queue && !(queue.papers & 2))} onclick={() => (paper = 'letter')}>美式信纸</button>
+            <button class:on={paper === 'a4'} disabled={!!activeQueue && !(activeQueue.papers & 1)} onclick={() => (paper = 'a4')}>A4</button>
+            <button class:on={paper === 'letter'} disabled={cups || (!!activeQueue && !(activeQueue.papers & 2))} onclick={() => (paper = 'letter')}>美式信纸</button>
           </div>
         </div>
         <div class="field">
@@ -450,7 +450,7 @@
         <div class="field">
           <span class="label">色彩</span>
           <div class="seg">
-            <button class:on={!gray} disabled={!!queue && !queue.color} onclick={() => (gray = false)}>彩色</button>
+            <button class:on={!gray} disabled={!!activeQueue && !activeQueue.color} onclick={() => (gray = false)}>彩色</button>
             <button class:on={gray} onclick={() => (gray = true)}>黑白</button>
           </div>
         </div>
@@ -475,8 +475,8 @@
         <div class="field">
           <span class="label">打印质量</span>
           <div class="seg">
-            <button class:on={dpi === 600} disabled={!!queue && !queue.dpi600} onclick={() => (dpi = 600)}>标准 · 600 dpi</button>
-            <button class:on={dpi === 300} disabled={!!queue && !queue.dpi300} onclick={() => (dpi = 300)}>快速 · 300 dpi</button>
+            <button class:on={dpi === 600} disabled={!!activeQueue && !activeQueue.dpi600} onclick={() => (dpi = 600)}>标准 · 600 dpi</button>
+            <button class:on={dpi === 300} disabled={!!activeQueue && !activeQueue.dpi300} onclick={() => (dpi = 300)}>快速 · 300 dpi</button>
           </div>
           <span class="small muted">300 dpi 的原始像素数据量约为 600 dpi 的四分之一，通常更快。</span>
         </div>

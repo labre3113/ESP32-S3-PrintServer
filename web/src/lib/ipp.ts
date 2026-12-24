@@ -154,7 +154,7 @@ function user(): string {
 export type Sides = 'one-sided' | 'two-sided-long-edge' | 'two-sided-short-edge';
 
 export function printJobRequest(jobName: string, format: string, queue = 0, sides: Sides = 'one-sided'): Uint8Array {
-  const jobAttrs: [string, Value][] = sides !== 'one-sided' ? [['sides', { tag: TAG.KEYWORD, value: sides }]] : [];
+  const jobAttrs: [string, Value][] = [['sides', { tag: TAG.KEYWORD, value: sides }]];
   return encodeRequest(OP.PRINT_JOB, [
     ['printer-uri', { tag: TAG.URI, value: printerUri(queue) }],
     ['requesting-user-name', { tag: TAG.NAME, value: user() }],

@@ -44,25 +44,40 @@
   const t = $derived(device.target);
   let cancelingId = $state<number | null>(null);
   const isCancelable = (j: Job) => j.state === 'processing' || j.state === 'pending' || j.state === 'held';
-  let clearedBeforeId = $state<number>(
-    (() => {
-      try {
-        return Number(localStorage.getItem('clearedJobsBeforeId.v1') || '0') || 0;
-      } catch {
-        return 0;
-      }
-    })(),
-  );
+  const clearedJobs = (() => {
+    try {
+      localStorage.removeItem('clearedJobsBeforeId.v1');
+      const saved = JSON.parse(localStorage.getItem('clearedJobs.v2') || '{}');
+      return {
+        boot: typeof saved?.boot === 'string' ? saved.boot : '',
+        beforeId: Number.isSafeInteger(saved?.beforeId) && saved.beforeId >= 0 ? saved.beforeId : 0,
+      };
+    } catch {
+      return { boot: '', beforeId: 0 };
+    }
+  })();
+  let clearedBoot = $state<string>(clearedJobs.boot);
+  let clearedBeforeId = $state<number>(clearedJobs.beforeId);
   $effect(() => {
-    const jobs = p?.jobs ?? [];
-    if (!jobs.length || clearedBeforeId <= 0) return;
-    const maxId = Math.max(...jobs.map((j) => j.id));
-    if (maxId < clearedBeforeId) {
+    if (p?.boot && clearedBoot !== p.boot) {
+      clearedBoot = p.boot;
       clearedBeforeId = 0;
       try {
-        localStorage.setItem('clearedJobsBeforeId.v1', '0');
+        localStorage.setItem('clearedJobs.v2', JSON.stringify({ boot: p.boot, beforeId: 0 }));
       } catch {
         /* private mode */
+      }
+    } else if (!p?.boot) {
+      const jobs = p?.jobs ?? [];
+      if (!jobs.length || clearedBeforeId <= 0) return;
+      const maxId = Math.max(...jobs.map((j) => j.id));
+      if (maxId < clearedBeforeId) {
+        clearedBeforeId = 0;
+        try {
+          localStorage.setItem('clearedJobs.v2', JSON.stringify({ boot: clearedBoot, beforeId: 0 }));
+        } catch {
+          /* private mode */
+        }
       }
     }
   });
@@ -71,9 +86,10 @@
   function clearHistory() {
     const finishedIds = visibleJobs.filter((j) => !isCancelable(j)).map((j) => j.id);
     if (!finishedIds.length) return;
+    clearedBoot = p?.boot ?? clearedBoot;
     clearedBeforeId = Math.max(clearedBeforeId, ...finishedIds);
     try {
-      localStorage.setItem('clearedJobsBeforeId.v1', String(clearedBeforeId));
+      localStorage.setItem('clearedJobs.v2', JSON.stringify({ boot: clearedBoot, beforeId: clearedBeforeId }));
     } catch {
       /* private mode */
     }
