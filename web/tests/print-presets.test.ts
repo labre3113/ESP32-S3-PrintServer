@@ -59,6 +59,13 @@ test('parsing rejects junk and fills defaults', () => {
   assert.deepEqual(list[1], {
     name: '默认', paper: 'a4', fit: 'fit', orientation: 'auto', gray: false, dpi: 600,
   });
+
+  const duplexList = parsePresets(JSON.stringify([
+    { name: '双面作业', sides: 'two-sided-long-edge' },
+    { name: '无效', sides: 'invalid-sides' },
+  ]));
+  assert.equal(duplexList[0].sides, 'two-sided-long-edge');
+  assert.equal(duplexList[1].sides, undefined);
 });
 
 test('upsert replaces by name and moves the newest to the front', () => {

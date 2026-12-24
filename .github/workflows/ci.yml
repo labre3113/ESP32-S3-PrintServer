@@ -117,6 +117,17 @@ jobs:
             exit 1
           fi
 
+      - name: Upload ESP32-S3-N16R8 production firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-esp32s3-n16r8
+          path: |
+            build/usb_host_probe.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/ota_data_initial.bin
+          retention-days: 7
+
       - name: QEMU boot smoke (emulated ESP32-S3)
         shell: bash
         run: |

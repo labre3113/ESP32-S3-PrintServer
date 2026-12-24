@@ -31,7 +31,7 @@ static const char banner[] = "ESP32 Print Bridge";
 
 typedef struct {
     printer_io_t io;
-    int paper, scale;
+    int paper, scale, sides;
     int width, height, stride;  // printable area, at DOT_DPI
     int src_w, src_h, bpp, next_y, rows_written;
     size_t used;
@@ -75,7 +75,8 @@ static int start_job(brother_t *j)
         "@PJL SET ECONOMODE = OFF\n@PJL SET SOURCETRAY = AUTO\n@PJL SET MEDIATYPE = PLAIN\n"
         "@PJL SET DENSITY=0\n@PJL SET DEVBIASADJUST=0\n@PJL SET PAPER = %s\n"
         "@PJL SET PAGEPROTECT = AUTO\n@PJL SET ORIENTATION = PORTRAIT\n@PJL ENTER LANGUAGE = PCL\n"
-        "\033E\033&l1X\033&u600D\033*t600R\033&l0S", uel, banner, uel, j->paper == 0 ? "A4" : "LETTER");
+        "\033E\033&l1X\033&u600D\033*t600R\033&l%dS", uel, banner, uel, j->paper == 0 ? "A4" : "LETTER",
+        j->sides != PRINTER_SIDES_ONE_SIDED ? 2 : 0);
     if (n < 0 || (size_t)n >= sizeof(pjl) || send(j, wake, sizeof(wake)) || send(j, pjl, (size_t)n))
         return -1;
     j->started = true;
@@ -261,6 +262,15 @@ static void *job_begin(const printer_driver_t *d, const printer_io_t *io, int dp
         return NULL;
     }
     return j;
+}
+
+static int job_set_duplex(void *job, int sides)
+{
+    brother_t *j = job;
+    if (!j || j->started || sides < PRINTER_SIDES_ONE_SIDED || sides > PRINTER_SIDES_TWO_SIDED_SHORT_EDGE)
+        return -1;
+    j->sides = sides;
+    return 0;
 }
 
 static int page_begin(void *job, int src_w, int src_h, int bpp)
@@ -452,10 +462,11 @@ const printer_driver_t brother_brlaser_driver = {
     .make_model = "Brother Laser (brlaser HBP)",
     .usb_mfg = "Brother",
     .usb_mdl = "brlaser HBP",
-    .color = false, .scanner = false,
+    .color = false, .scanner = false, .duplex = true,
     .resolutions = {300, DOT_DPI}, .nresolutions = 2,
     .papers = papers, .npapers = 2,
     .margin_left = 282, .margin_right = 282, .margin_top = 564, .margin_bottom = 282,
-    .job_begin = job_begin, .page_begin = page_begin, .page_line = page_line, .page_end = page_end, .job_end = job_end,
+    .job_begin = job_begin, .job_set_duplex = job_set_duplex,
+    .page_begin = page_begin, .page_line = page_line, .page_end = page_end, .job_end = job_end,
     .test_page = test_page,
 };

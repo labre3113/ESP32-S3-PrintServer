@@ -22,6 +22,7 @@
     type Orientation,
     type PaperId,
   } from '../lib/layout';
+  import { type Sides } from '../lib/ipp';
   import { renderJob, sendJob, type PrintOptions } from '../lib/print';
   import { analyzePdfFonts, fontWarning, type FontReport } from '../lib/preflight';
   import {
@@ -57,6 +58,9 @@
   let fit = $state<Fit>(file.source === 'scan' && file.dpi ? 'actual' : 'fit'); // a scan: a 1:1 copy
   let gray = $state<boolean>(saved.gray ?? false);
   let dpi = $state<300 | 600>(saved.dpi || 600);
+  let sides = $state<Sides>(
+    saved.sides === 'two-sided-long-edge' || saved.sides === 'two-sided-short-edge' ? saved.sides : 'one-sided',
+  );
   let pageIdx = $state(0);
   let fontReport = $state.raw<FontReport | null>(null);
   let presets = $state<PrintPreset[]>(loadPresets());
@@ -79,6 +83,10 @@
   let cupsSending = $state(false);
   const cups = $derived(cupsReady && queueId === 0 && device.target?.mode !== 'net' && !queues?.queues.some(q => q.mode === 'usb'));
   const queue = $derived(queues?.queues.find((q) => q.id === queueId));
+  const activeQueue = $derived(
+    queue ?? (device.target?.mode === 'net' ? undefined : queues?.queues.find((q) => q.mode === 'usb')),
+  );
+  const duplexSupported = $derived(!cups && !!activeQueue?.duplex);
   onMount(() => {
     const request = new AbortController();
     fetchPrintQueues(request.signal).then((value) => {
@@ -106,6 +114,11 @@
   $effect(() => {
     if (cups) paper = 'a4';
     else cupsConsent = false;
+  });
+
+  $effect(() => {
+    if (!queues || loadingQueues) return;
+    if (!duplexSupported && sides !== 'one-sided') sides = 'one-sided';
   });
 
   $effect(() => {
@@ -162,7 +175,7 @@
 
   $effect(() => {
     try {
-      localStorage.setItem('printSettings.v2', JSON.stringify({ paper, gray, dpi }));
+      localStorage.setItem('printSettings.v2', JSON.stringify({ paper, gray, dpi, sides }));
     } catch {
       /* private mode */
     }
@@ -210,7 +223,8 @@
     const destination = queueId;
     cupsSending = cups;
     const selectedQueue = queue;
-    const o: PrintOptions = { paper, fit, orientation, pages: selected, copies, gray, dpi };
+    const activeSides: Sides = duplexSupported ? sides : 'one-sided';
+    const o: PrintOptions = { paper, fit, orientation, pages: selected, copies, gray, dpi, sides: activeSides };
     abort = new AbortController();
     const signal = abort.signal;
     const sheets = selected.length * copies;
@@ -248,6 +262,7 @@
         },
         signal,
         destination,
+        activeSides,
       );
       if (outcome === 'completed') {
         const network = selectedQueue?.mode === 'net' || (!destination && device.target?.mode === 'net');
@@ -289,12 +304,15 @@
     orientation = p.orientation;
     gray = p.gray;
     dpi = p.dpi;
+    sides = duplexSupported && p.sides ? p.sides : 'one-sided';
   }
 
   function savePreset() {
     const name = sanitizeName(presetDraft);
     if (!name) return;
-    presets = upsertPreset(presets, { name, paper, fit, orientation, gray, dpi });
+    const preset: PrintPreset = { name, paper, fit, orientation, gray, dpi };
+    if (sides !== 'one-sided') preset.sides = sides;
+    presets = upsertPreset(presets, preset);
     storePresets(presets);
     presetName = name;
     presetDraft = '';
@@ -386,7 +404,7 @@
             <input class="input" placeholder="新预设名称" maxlength={MAX_NAME} bind:value={presetDraft} />
             <button class="btn" onclick={savePreset} disabled={!presetDraft.trim()}>保存当前设置</button>
           </div>
-          <span class="small muted">保存纸张、缩放、方向、色彩和质量的组合；份数不保存。</span>
+          <span class="small muted">保存纸张、缩放、方向、色彩、双面和质量的组合；份数不保存。</span>
         </div>
         <div class="field">
           <span class="label">份数</span>
@@ -434,6 +452,21 @@
           </div>
         </div>
         {#if !cups}
+        <div class="field">
+          <span class="label">双面打印</span>
+          <div class="seg">
+            <button class:on={sides === 'one-sided'} onclick={() => (sides = 'one-sided')}>单面</button>
+            <button class:on={sides === 'two-sided-long-edge'} disabled={!duplexSupported} onclick={() => (sides = 'two-sided-long-edge')}>长边翻页</button>
+            <button class:on={sides === 'two-sided-short-edge'} disabled={!duplexSupported} onclick={() => (sides = 'two-sided-short-edge')}>短边翻页</button>
+          </div>
+          <span class="small muted">
+            {#if duplexSupported}
+              长边翻页适合纵向装订（书本式），短边翻页适合横向顶部翻页。
+            {:else}
+              当前打印机不支持自动双面打印。
+            {/if}
+          </span>
+        </div>
         <div class="field">
           <span class="label">打印质量</span>
           <div class="seg">

@@ -11,6 +11,7 @@ export interface UrfPage {
   height: number;
   dpi: number;
   gray: boolean;
+  duplex?: 1 | 2 | 3; // 1 = simplex, 2 = two-sided no tumble (long-edge), 3 = short-edge tumble
 }
 
 export function urfFileHeader(pages: number): Uint8Array {
@@ -25,7 +26,7 @@ export function urfPageHeader(p: UrfPage): Uint8Array {
   const v = new DataView(h.buffer);
   h[0] = p.gray ? 8 : 24; // bits per pixel
   h[1] = p.gray ? 0 : 1; // colour space: sGray / sRGB
-  h[2] = 1; // simplex
+  h[2] = p.duplex ?? 1; // 1=simplex, 2=long-edge, 3=short-edge
   h[3] = 4; // normal quality
   v.setUint32(12, p.width);
   v.setUint32(16, p.height);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeResponse, encodeRequest, OP, printJobOutcome } from '../src/lib/ipp.ts';
+import { decodeResponse, encodeRequest, OP, printJobOutcome, printJobRequest } from '../src/lib/ipp.ts';
 import { imageDpi } from '../src/lib/imageinfo.ts';
 import { detectContent } from '../src/lib/autocrop.ts';
 
@@ -13,6 +13,21 @@ test('request layout', () => {
   const d = decodeResponse(r.buffer as ArrayBuffer);
   assert.deepEqual(d.attrs['attributes-charset'], ['utf-8']);
   assert.deepEqual(d.attrs['job-id'], [258]);
+});
+
+test('printJobRequest includes sides job template attribute for duplex', () => {
+  const prev = (globalThis as { location?: { host: string } }).location;
+  (globalThis as { location?: { host: string } }).location = { host: 'oneprint.local' };
+  try {
+    const simplex = decodeResponse(printJobRequest('test', 'image/urf', 0, 'one-sided').buffer as ArrayBuffer);
+    assert.equal(simplex.attrs['sides'], undefined);
+    const duplexLong = printJobRequest('test', 'image/urf', 0, 'two-sided-long-edge');
+    assert.ok(duplexLong.includes(0x02)); // job template group delimiter
+    const decoded = decodeResponse(duplexLong.buffer as ArrayBuffer);
+    assert.deepEqual(decoded.attrs['sides'], ['two-sided-long-edge']);
+  } finally {
+    (globalThis as { location?: { host: string } }).location = prev;
+  }
 });
 
 test('Print-Job status and job-state are independent', () => {

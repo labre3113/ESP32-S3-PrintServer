@@ -83,6 +83,7 @@ typedef struct {
     const char *reason;         // job-state-reasons keyword
     time_t created, processing, completed;
     int impressions;
+    int sides;                  // PRINTER_SIDES_*
     int64_t bytes;
     // Metadata only: retained with the recent job for read-only diagnosis.
     const char *diagnostic;
@@ -928,7 +929,7 @@ static void add_printer_attrs(ipp_out_t *o, const conn_t *c, const filter_t *f,
     if (W("pwg-raster-document-resolution-supported"))
         resolutions(o, drv, "pwg-raster-document-resolution-supported");
     if (W("pwg-raster-document-sheet-back"))
-        ipp_out_str(o, IPP_TAG_KEYWORD, "pwg-raster-document-sheet-back", "normal");
+        ipp_out_str(o, IPP_TAG_KEYWORD, "pwg-raster-document-sheet-back", drv->duplex ? "rotated" : "normal");
     if (W("pwg-raster-document-type-supported"))
         ipp_out_strs(o, IPP_TAG_KEYWORD, "pwg-raster-document-type-supported",
                      drv->color ? (const char *[]){"sgray_8", "srgb_8", NULL} : (const char *[]){"sgray_8", NULL});
@@ -936,8 +937,13 @@ static void add_printer_attrs(ipp_out_t *o, const conn_t *c, const filter_t *f,
         ipp_out_int(o, IPP_TAG_INTEGER, "queued-job-count", s_active && s_active->queue == queue ? 1 : 0);
     if (W("sides-default"))
         ipp_out_str(o, IPP_TAG_KEYWORD, "sides-default", "one-sided");
-    if (W("sides-supported"))
-        ipp_out_str(o, IPP_TAG_KEYWORD, "sides-supported", "one-sided");
+    if (W("sides-supported")) {
+        if (drv->duplex)
+            ipp_out_strs(o, IPP_TAG_KEYWORD, "sides-supported",
+                         (const char *[]){"one-sided", "two-sided-long-edge", "two-sided-short-edge", NULL});
+        else
+            ipp_out_str(o, IPP_TAG_KEYWORD, "sides-supported", "one-sided");
+    }
     if (W("uri-authentication-supported"))
         ipp_out_str(o, IPP_TAG_KEYWORD, "uri-authentication-supported", "none");
     if (W("uri-security-supported"))
@@ -1066,6 +1072,17 @@ static job_t *queue_job_find(int id, uint32_t queue)
     return j && j->queue == queue ? j : NULL;
 }
 
+static int parse_sides(const ipp_request_t *req)
+{
+    char sides[32];
+    ipp_attr_str(ipp_find(req, 0, "sides"), sides, sizeof(sides));
+    if (!strcmp(sides, "two-sided-long-edge"))
+        return PRINTER_SIDES_TWO_SIDED_LONG_EDGE;
+    if (!strcmp(sides, "two-sided-short-edge"))
+        return PRINTER_SIDES_TWO_SIDED_SHORT_EDGE;
+    return PRINTER_SIDES_ONE_SIDED;
+}
+
 static job_t *job_create(const ipp_request_t *req, uint32_t queue)
 {
     job_t *j = &s_jobs[(s_next_id - 1) % MAX_JOBS];
@@ -1074,6 +1091,7 @@ static job_t *job_create(const ipp_request_t *req, uint32_t queue)
     j->queue = queue;
     j->state = JOB_PENDING;
     j->created = time(NULL);
+    j->sides = parse_sides(req);
     ipp_attr_str(ipp_find(req, IPP_TAG_OPERATION, "job-name"), j->name, sizeof(j->name));
     ipp_attr_str(ipp_find(req, IPP_TAG_OPERATION, "requesting-user-name"), j->user, sizeof(j->user));
     atomic_init(&j->cancel, false);
@@ -1152,11 +1170,19 @@ static int pipe_page_begin(void *user, const raster_page_t *pg)
             .ctx = p,
         };
         p->dpi = pg->dpi;
-        LOGI("job %d: %s %d dpi, %s", p->job->id, d->papers[paper].name, pg->dpi, pg->bytes_pp == 3 ? "color" : "gray");
+        int sides = p->job->sides ? p->job->sides : pg->duplex;
+        LOGI("job %d: %s %d dpi, %s, sides=%d", p->job->id, d->papers[paper].name, pg->dpi,
+             pg->bytes_pp == 3 ? "color" : "gray", sides);
         p->drv_job = d->job_begin(d, &p->io, pg->dpi, paper);
         if (!p->drv_job) {
             p->err = IPP_INTERNAL_ERROR;
             return 3;
+        }
+        if (sides && d->duplex && d->job_set_duplex) {
+            if (d->job_set_duplex(p->drv_job, sides)) {
+                p->err = IPP_DEVICE_ERROR;
+                return 4;
+            }
         }
     } else if (pg->dpi != p->dpi) {
         LOGW("page %d: resolution changed within the job", pg->page);

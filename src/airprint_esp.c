@@ -823,7 +823,7 @@ static esp_err_t announce(const char *hostname)
             {"URF", urf},
             {"UUID", s_uuid},
             {"Color", drv->color ? "T" : "F"},
-            {"Duplex", "F"},
+            {"Duplex", drv->duplex ? "T" : "F"},
             {"Copies", "F"},
             {"kind", "document"},
             {"PaperMax", "<legal-A4"},     // up to A4

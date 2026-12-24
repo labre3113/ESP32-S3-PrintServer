@@ -54,17 +54,24 @@ static int capture_sync(void *ctx, const char *what)
     return 0;
 }
 
-static void capture_header(const printer_driver_t *drv, header_capture_t *c)
+static void capture_header_duplex(const printer_driver_t *drv, int sides, header_capture_t *c)
 {
     memset(c, 0, sizeof(*c));
     const printer_io_t io = {.write = capture_write, .sync = capture_sync, .ctx = c};
     void *job = drv->job_begin(drv, &io, 600, 0);
     assert(job);
+    if (sides && drv->job_set_duplex)
+        assert(drv->job_set_duplex(job, sides) == 0);
     // The job header is written by page_begin, not by job_begin.
     (void)drv->page_begin(job, 4961, 7016, 1);
     (void)drv->page_end(job);
     (void)drv->job_end(job);
     assert(c->len > 0);
+}
+
+static void capture_header(const printer_driver_t *drv, header_capture_t *c)
+{
+    capture_header_duplex(drv, PRINTER_SIDES_ONE_SIDED, c);
 }
 
 static void print_fixture(const printer_driver_t *drv, const char *dir, const char *name,
@@ -152,7 +159,15 @@ int main(int argc, char **argv)
     assert(dcp && !strcmp(dcp->id,"brother-dcp7080") && !dcp->scanner);
     assert(printer_driver_match_usb(0x04f9,0,"CMD:PJL,HBP;","Brother DCP-7080 series")==dcp);
     const printer_driver_t *brlaser = printer_driver_find("brother-brlaser");
-    assert(brlaser);
+    assert(brlaser && brlaser->duplex && brlaser->job_set_duplex);
+    capture_header(brlaser, &h);
+    assert(strstr(h.buf, "\033&l0S"));
+    assert(!strstr(h.buf, "\033&l2S"));
+    capture_header_duplex(brlaser, PRINTER_SIDES_TWO_SIDED_LONG_EDGE, &h);
+    assert(strstr(h.buf, "\033&l2S"));
+    assert(!strstr(h.buf, "\033&l0S"));
+    capture_header_duplex(brlaser, PRINTER_SIDES_TWO_SIDED_SHORT_EDGE, &h);
+    assert(strstr(h.buf, "\033&l2S"));
     assert(printer_driver_match(0x04f9,0,"MDL:DCP-7080D;CMD:PJL,HBP;")==brlaser);
     assert(!printer_driver_match(0x04f9,0,"MDL:DCP-7080;CMD:GDI;"));
     assert(!printer_driver_match(0x04f9,0,"MDL:DCP-7080;CMD:HBP2;"));

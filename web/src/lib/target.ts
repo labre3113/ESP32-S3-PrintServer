@@ -401,6 +401,7 @@ export interface PrintQueue {
   port: number;
   driver: string;
   color: boolean;
+  duplex?: boolean;
   papers: number;
   dpi300: boolean;
   dpi600: boolean;

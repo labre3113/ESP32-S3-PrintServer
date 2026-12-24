@@ -151,13 +151,16 @@ function user(): string {
   return 'Web browser';
 }
 
-export function printJobRequest(jobName: string, format: string, queue = 0): Uint8Array {
+export type Sides = 'one-sided' | 'two-sided-long-edge' | 'two-sided-short-edge';
+
+export function printJobRequest(jobName: string, format: string, queue = 0, sides: Sides = 'one-sided'): Uint8Array {
+  const jobAttrs: [string, Value][] = sides !== 'one-sided' ? [['sides', { tag: TAG.KEYWORD, value: sides }]] : [];
   return encodeRequest(OP.PRINT_JOB, [
     ['printer-uri', { tag: TAG.URI, value: printerUri(queue) }],
     ['requesting-user-name', { tag: TAG.NAME, value: user() }],
     ['job-name', { tag: TAG.NAME, value: jobName.slice(0, 60) }],
     ['document-format', { tag: TAG.MIMETYPE, value: format }],
-  ]);
+  ], jobAttrs);
 }
 
 async function call(body: Uint8Array, queue = 0): Promise<IppResponse> {

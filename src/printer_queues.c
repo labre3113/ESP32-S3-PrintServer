@@ -226,8 +226,9 @@ void printer_queues_list(airprint_http_t *h, const char *token)
                       (unsigned long)(e ? e->id : PRINTER_QUEUE_USB), e ? "net" : "usb");
         comma = true;
         p = events_json_str(buf, p, cap, e ? e->name : drv->make_model);
-        p += snprintf(buf + p, cap - p, ",\"host\":\"%s\",\"port\":%u,\"driver\":\"%s\",\"color\":%s,\"papers\":%u,\"dpi300\":%s,\"dpi600\":%s}",
-                      e ? e->target.host : "", e ? e->target.port : 0, drv->id, drv->color ? "true" : "false", paper_flags(drv),
+        p += snprintf(buf + p, cap - p, ",\"host\":\"%s\",\"port\":%u,\"driver\":\"%s\",\"color\":%s,\"duplex\":%s,\"papers\":%u,\"dpi300\":%s,\"dpi600\":%s}",
+                      e ? e->target.host : "", e ? e->target.port : 0, drv->id, drv->color ? "true" : "false",
+                      drv->duplex ? "true" : "false", paper_flags(drv),
                       printer_driver_has_dpi(drv, 300) ? "true" : "false", printer_driver_has_dpi(drv, 600) ? "true" : "false");
     }
     p += snprintf(buf + p, cap - p, "],\"drivers\":[");

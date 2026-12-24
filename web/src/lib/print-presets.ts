@@ -2,6 +2,7 @@
 // paper, colour and quality; presets keep a named combination (including fit
 // and orientation) so a household can switch between e.g. "作业" and "照片".
 
+import type { Sides } from './ipp';
 import type { Fit, Orientation, PaperId } from './layout';
 
 export interface PrintPreset {
@@ -11,6 +12,7 @@ export interface PrintPreset {
   orientation: Orientation;
   gray: boolean;
   dpi: 300 | 600;
+  sides?: Sides;
 }
 
 export interface PresetStorage {
@@ -25,6 +27,7 @@ export const PRESET_STORAGE_KEY = 'printPresets.v1';
 const PAPERS: PaperId[] = ['a4', 'letter'];
 const FITS: Fit[] = ['fit', 'fill', 'actual'];
 const ORIENTATIONS: Orientation[] = ['auto', 'portrait', 'landscape'];
+const DUPLEX_SIDES: Sides[] = ['two-sided-long-edge', 'two-sided-short-edge'];
 
 function defaultStorage(): PresetStorage | null {
   try {
@@ -53,7 +56,7 @@ export function parsePresets(json: string | null): PrintPreset[] {
     const o = item as Record<string, unknown>;
     const name = typeof o.name === 'string' ? sanitizeName(o.name) : '';
     if (!name) continue;
-    out.push({
+    const parsed: PrintPreset = {
       name,
       paper: PAPERS.includes(o.paper as PaperId) ? (o.paper as PaperId) : 'a4',
       fit: FITS.includes(o.fit as Fit) ? (o.fit as Fit) : 'fit',
@@ -62,7 +65,9 @@ export function parsePresets(json: string | null): PrintPreset[] {
         : 'auto',
       gray: o.gray === true,
       dpi: o.dpi === 300 ? 300 : 600,
-    });
+    };
+    if (DUPLEX_SIDES.includes(o.sides as Sides)) parsed.sides = o.sides as Sides;
+    out.push(parsed);
     if (out.length >= MAX_PRESETS) break;
   }
   return out;

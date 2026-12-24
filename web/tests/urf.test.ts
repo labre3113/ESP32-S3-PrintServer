@@ -113,6 +113,12 @@ test('gray round trip', () => {
   writeFileSync('../host/out/web-gray.urf', data);
 });
 
+test('urfPageHeader encodes duplex byte', () => {
+  assert.equal(urfPageHeader({ width: 100, height: 100, dpi: 300, gray: true })[2], 1);
+  assert.equal(urfPageHeader({ width: 100, height: 100, dpi: 300, gray: true, duplex: 2 })[2], 2);
+  assert.equal(urfPageHeader({ width: 100, height: 100, dpi: 300, gray: true, duplex: 3 })[2], 3);
+});
+
 test('white page: one byte per 256 lines', () => {
   const enc = new UrfLineEncoder(4961, false);
   enc.addWhite(7016);

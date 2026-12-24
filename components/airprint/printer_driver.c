@@ -26,7 +26,7 @@ void printer_driver_urf(const printer_driver_t *d, char *buf, size_t n)
             break;
         pos += (size_t)k;
     }
-    snprintf(buf, n, "V1.4,CP1,W8%s,RS%s,MT1,PQ3-4-5", d->color ? ",SRGB24" : "", rs);
+    snprintf(buf, n, "V1.4,CP1,W8%s,RS%s,MT1,PQ3-4-5%s", d->color ? ",SRGB24" : "", rs, d->duplex ? ",DM3" : "");
 }
 
 bool printer_driver_has_dpi(const printer_driver_t *d, int dpi)
